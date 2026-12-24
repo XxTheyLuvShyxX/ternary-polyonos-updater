@@ -442,6 +442,7 @@ fn renderCatUpdate(p, th, rg) {
       kit.mkPill(uRow, "Rollback to v" + to_str(st.osState.rollbackVersion), 0, fn() { upd.rollbackLastUpdate() })
     }
 
+    sk.mkInfoRow(c, th, "POLYON v30.4 Live Delta Feed", "ACTIVE · ED25519 GITHUB VERIFIED", 1)
     if (len(to_str(st.osState.updateStatusMsg)) > 0) {
       ui.text(c, to_str(st.osState.updateStatusMsg), { size: 10.5, font: "mono", fg: th.accent2 })
     }

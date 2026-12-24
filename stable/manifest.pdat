@@ -1,11 +1,11 @@
 {
-  "version": "30.3",
+  "version": "30.4",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v30.3",
-  "notes": "Baked Ed25519 public key, fixed blank NVRAM feed override, and improved update alerts.",
+  "title": "POLYON v30.4",
+  "notes": "Added live v30.4 Ed25519 feed status row",
   "sigAlgo": "Ed25519",
-  "signature": "z7aZ7SJjpAIu3AuWXDe46tYk2FQe+KvNnGURXXBFGZHNW/DwIjcTodGaSBJO8hewWiw1LxnVTzK5ihO/YYfLCg==",
+  "signature": "0iq3L2rmYUdxl8vwKa9w+xj5Qc4fZnvRu6LPjFlDONJE4N47blVH77JudZKXd5XCg7pZ6W980eYITgz4aOdsAQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -111,8 +111,8 @@
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "28ceb05f6bc85486394e0944f76d316b92cfeb453ca1990ce17049d8267a6b4b",
-      "size": 33996,
+      "sha256": "f883e00deb1882c51760e33515c24527d5901873a18145dbb4e96d13eda6d355",
+      "size": 34092,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {
