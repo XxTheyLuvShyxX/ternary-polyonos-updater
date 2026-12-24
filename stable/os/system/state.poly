@@ -967,7 +967,7 @@ fn loadOsState() {
         if (d.autoUpdateCheck != null)   { osState.autoUpdateCheck = d.autoUpdateCheck }
         if (d.updateChannel != null)     { osState.updateChannel = d.updateChannel }
         if (d.lastUpdateCheck != null)   { osState.lastUpdateCheck = d.lastUpdateCheck }
-        if (d.updateFeedUrl != null)     { osState.updateFeedUrl = d.updateFeedUrl }
+        if (d.updateFeedUrl != null && len(str.trim(to_str(d.updateFeedUrl))) > 0) { osState.updateFeedUrl = d.updateFeedUrl }
         if (d.updateRequireSig != null)  { osState.updateRequireSig = d.updateRequireSig }
         if (d.updatePublicKeys != null)  { osState.updatePublicKeys = d.updatePublicKeys }
         if (d.updateSigningKey != null)  { osState.updateSigningKey = d.updateSigningKey }

@@ -364,6 +364,7 @@ fn renderUpdateFeedTab(p, th, rg) {
   })
   let fRow = ui.box(cFeed, { layout: "row", gap: 8, wrap: 1 })
   kit.mkPill(fRow, "Check Feed Now", 1, fn() { upd.checkForUpdates(1) })
+  kit.mkPill(fRow, "Use GitHub Feed", 0, fn() { st.osState.updateFeedUrl = "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/manifest.pdat"; st.saveOsState(); st.requestRender() })
   kit.mkPill(fRow, "Use Local Feed", 0, fn() { st.osState.updateFeedUrl = ""; st.saveOsState(); st.requestRender() })
 
   let cSig = sk.mkGroupCard(p, th, rg)

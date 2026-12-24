@@ -1,11 +1,11 @@
 {
-  "version": "30.2",
+  "version": "30.3",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v30.2",
-  "notes": "Initial Ed25519-signed worldwide update feed.",
+  "title": "POLYON v30.3",
+  "notes": "Baked Ed25519 public key, fixed blank NVRAM feed override, and improved update alerts.",
   "sigAlgo": "Ed25519",
-  "signature": "vhgsUcVkeVqz0PeLCNx9VYfQDkCENFs73/ELM3omgMe5YAfc1S5hUcEZP0ll7qYQBJmGVA5A3PNrO8VM43ISBg==",
+  "signature": "z7aZ7SJjpAIu3AuWXDe46tYk2FQe+KvNnGURXXBFGZHNW/DwIjcTodGaSBJO8hewWiw1LxnVTzK5ihO/YYfLCg==",
   "files": [
     {
       "path": "boot.poly",
@@ -39,8 +39,8 @@
     },
     {
       "path": "system/state.poly",
-      "sha256": "f51484e49639e3d6571b99e72c32ba586ff71a339cfc83cefe6ad54698a52d4f",
-      "size": 53788,
+      "sha256": "bcb2268a8252e1cd30c19b7991bfa659f21b440883fe69a360f2531c5fc8e2b6",
+      "size": 53830,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/state.poly"
     },
     {
@@ -57,8 +57,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "bfdfc614d86e5ca57cfc6e6ee5fe51d605fcfbd34a6b7d6d7cd4e5256ee72658",
-      "size": 20278,
+      "sha256": "97135e185fffc343e147d8794ea6a0a96ac25cd8554c051b288be58c0e385e17",
+      "size": 20279,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {
@@ -111,8 +111,8 @@
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "004cca762d98f93075ace6514a42f92066dfeccc8672f627d31b87c85c8f1ce3",
-      "size": 33778,
+      "sha256": "28ceb05f6bc85486394e0944f76d316b92cfeb453ca1990ce17049d8267a6b4b",
+      "size": 33996,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {

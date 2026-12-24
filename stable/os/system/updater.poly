@@ -288,7 +288,7 @@ fn checkForUpdates(isManual) {
     st.osState.updateStatusMsg = "SECURITY BLOCK: " + to_str(st.osState.updateSigStatus) + " — update rejected."
     appendHistory(st.pick(mf.version != null, mf.version, "?"), "Blocked tampered/unsigned manifest", "Rejected")
     st.saveOsState()
-    st.pushNote("POLYON Security — Update Blocked", "Manifest HMAC-SHA256 verification failed. Tampered update rejected.")
+    st.pushNote("POLYON Security — Update Blocked", to_str(st.osState.updateSigStatus) + "  [" + to_str(sourceLabel) + "]")
     st.requestRender()
     return 0
   }
