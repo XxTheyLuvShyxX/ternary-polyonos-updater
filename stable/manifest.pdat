@@ -1,11 +1,11 @@
 {
-  "version": "30.1",
+  "version": "30.2",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v30.1",
-  "notes": "Initial signed GitHub update feed.",
-  "sigAlgo": "HMAC-SHA256",
-  "signature": "9bc04bf20753a51d43812388654c9e8b0e5b692fa7140424b6ca2640cbfc355d",
+  "title": "POLYON v30.2",
+  "notes": "Initial Ed25519-signed worldwide update feed.",
+  "sigAlgo": "Ed25519",
+  "signature": "vhgsUcVkeVqz0PeLCNx9VYfQDkCENFs73/ELM3omgMe5YAfc1S5hUcEZP0ll7qYQBJmGVA5A3PNrO8VM43ISBg==",
   "files": [
     {
       "path": "boot.poly",
@@ -39,8 +39,8 @@
     },
     {
       "path": "system/state.poly",
-      "sha256": "dff2585115ae12de2f1288ea294947f705af882cfcc1a8ddcee393a6cec4b3c7",
-      "size": 53526,
+      "sha256": "f51484e49639e3d6571b99e72c32ba586ff71a339cfc83cefe6ad54698a52d4f",
+      "size": 53788,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/state.poly"
     },
     {
@@ -57,8 +57,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "93a42a931cd9aa7c28ebc3232c2a40cc871a697678f8b9e745b13846d4545aea",
-      "size": 18635,
+      "sha256": "bfdfc614d86e5ca57cfc6e6ee5fe51d605fcfbd34a6b7d6d7cd4e5256ee72658",
+      "size": 20278,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {
@@ -111,8 +111,8 @@
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "b40e7571f4d294a8e2a8243e1b2de887296a6077cd8186f2b9843878a2c38835",
-      "size": 33199,
+      "sha256": "004cca762d98f93075ace6514a42f92066dfeccc8672f627d31b87c85c8f1ce3",
+      "size": 33778,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {

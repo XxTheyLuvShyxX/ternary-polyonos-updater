@@ -168,9 +168,27 @@ fn buildCanonicalPayload(mf) {
   return out
 }
 
+// Built-in trusted Ed25519 public keys (safe to ship publicly; supports seamless key rotation)
+let BUILTIN_PUBLIC_KEYS = [
+  "MCowBQYDK2VwAyEAW1acRhoGWmvYFUod5cUxzbGbyR4MUg0XHyNWXzLf0Rg="
+]
+
+fn getTrustedPublicKeys() {
+  let out = []
+  for bk in BUILTIN_PUBLIC_KEYS {
+    if (len(str.trim(to_str(bk))) > 0) { push(out, str.trim(to_str(bk))) }
+  }
+  if (st.osState.updatePublicKeys != null) {
+    for uk in st.osState.updatePublicKeys {
+      if (len(str.trim(to_str(uk))) > 0) { push(out, str.trim(to_str(uk))) }
+    }
+  }
+  return out
+}
+
 fn verifyManifestSignature(mf) {
-  let sig = str.lower(str.trim(to_str(st.pick(mf.signature != null, mf.signature, ""))))
-  if (len(sig) == 0) {
+  let rawSig = str.trim(to_str(st.pick(mf.signature != null, mf.signature, "")))
+  if (len(rawSig) == 0) {
     if (st.osState.updateRequireSig == 1) {
       st.osState.updateSigStatus = "REJECTED: MISSING SIGNATURE"
       return -1
@@ -178,11 +196,30 @@ fn verifyManifestSignature(mf) {
     st.osState.updateSigStatus = "UNSIGNED (ALLOWED)"
     return 1
   }
+
+  let canonical = buildCanonicalPayload(mf)
+  let algo = str.upper(str.trim(to_str(st.pick(mf.sigAlgo != null, mf.sigAlgo, "HMAC-SHA256"))))
+
+  if (algo == "ED25519") {
+    let pubKeys = getTrustedPublicKeys()
+    if (len(pubKeys) == 0) {
+      st.osState.updateSigStatus = "REJECTED: NO TRUSTED ED25519 PUBLIC KEY"
+      return -1
+    }
+    for pk in pubKeys {
+      if (crypto.verify_ed25519(canonical, rawSig, pk) == 1) {
+        st.osState.updateSigStatus = "ED25519 VERIFIED"
+        return 1
+      }
+    }
+    st.osState.updateSigStatus = "REJECTED: INVALID ED25519 SIGNATURE"
+    return -1
+  }
+
+  // Backward-compatible HMAC-SHA256 verification
   let key = to_str(st.osState.updateSigningKey)
   if (len(str.trim(key)) == 0) { key = "POLYON-CORE-RELEASE-KEY-V1" }
-  let canonical = buildCanonicalPayload(mf)
-  let ok = crypto.verify_sig(canonical, sig, key)
-  if (ok == 1) {
+  if (crypto.verify_sig(canonical, str.lower(rawSig), key) == 1) {
     st.osState.updateSigStatus = "HMAC-SHA256 VERIFIED"
     return 1
   }
@@ -434,6 +471,23 @@ fn remindLater(hours) {
   st.osState.updateStatusMsg = "Update reminder snoozed for " + to_str(hrs) + " hour(s)."
   st.pushNote("POLYON Update", "We'll remind you again in " + to_str(hrs) + " hour(s).")
   st.requestRender()
+}
+
+fn setTrustedPublicKey(pubB64) {
+  let clean = str.trim(to_str(pubB64))
+  if (len(clean) == 0) { return 0 }
+  let cur = st.osState.updatePublicKeys
+  if (cur == null) { cur = [] }
+  let exists = 0
+  for k in cur {
+    if (to_str(k) == clean) { exists = 1 }
+  }
+  if (exists == 0) { push(cur, clean) }
+  st.osState.updatePublicKeys = cur
+  st.saveOsState()
+  st.osState.updateStatusMsg = "Trusted Ed25519 public key added (" + to_str(len(cur)) + " active key(s))."
+  st.requestRender()
+  return 1
 }
 
 fn simulateLocalUpdate() {

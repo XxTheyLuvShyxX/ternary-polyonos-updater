@@ -348,6 +348,61 @@ fn renderCatAi(p, th, rg) {
   })
 }
 
+fn renderUpdateFeedTab(p, th, rg) {
+  let cFeed = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cFeed, th, "Worldwide Manifest Feed URL")
+  ui.text(cFeed, "Point to any HTTPS manifest.pdat URL (GitHub Raw, Cloudflare R2, or self-hosted). Leave blank to check local polyon-c/os/updates/manifest.pdat.", { size: 10.5, fg: th.muted })
+  let feedInp = ui.input(cFeed, {
+    w: "100%", h: 36, pad: "8 12", focusKey: "upd_feed_url",
+    value: to_str(st.osState.updateFeedUrl),
+    placeholder: "https://raw.githubusercontent.com/<user>/polyon-updates/main/stable/manifest.pdat",
+    bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
+  })
+  ui.on(feedInp, "change", fn(ev) {
+    st.osState.updateFeedUrl = to_str(ev.value)
+    st.saveOsState()
+  })
+  let fRow = ui.box(cFeed, { layout: "row", gap: 8, wrap: 1 })
+  kit.mkPill(fRow, "Check Feed Now", 1, fn() { upd.checkForUpdates(1) })
+  kit.mkPill(fRow, "Use Local Feed", 0, fn() { st.osState.updateFeedUrl = ""; st.saveOsState(); st.requestRender() })
+
+  let cSig = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cSig, th, "Asymmetric Ed25519 Manifest Verification")
+  sk.mkToggleRow(cSig, th, "Require Signed Manifests", "Reject unsigned or tampered manifest.pdat files before staging", st.osState.updateRequireSig, fn(v) {
+    st.osState.updateRequireSig = v; st.saveOsState(); st.requestRender()
+  })
+  let pkCount = len(upd.getTrustedPublicKeys())
+  sk.mkInfoRow(cSig, th, "Trusted Ed25519 Public Keys", to_str(pkCount) + " key(s) active (supports dual-key rotation)", pkCount > 0)
+  if (len(to_str(st.osState.updateSigStatus)) > 0) {
+    let isGoodSig = (str.starts(to_str(st.osState.updateSigStatus), "ED25519") == 1 || str.starts(to_str(st.osState.updateSigStatus), "HMAC") == 1)
+    sk.mkInfoRow(cSig, th, "Last Verification Result", to_str(st.osState.updateSigStatus), isGoodSig)
+  }
+  ui.text(cSig, "Paste Ed25519 Public Key (Base64 from publish_polyon_update.py --keygen; safe to ship publicly):", { size: 10.5, fg: th.muted })
+  let curPub = st.pick(st.osState.updatePublicKeys != null && len(st.osState.updatePublicKeys) > 0, to_str(st.osState.updatePublicKeys[0]), "")
+  let pubInp = ui.input(cSig, {
+    w: "100%", h: 36, pad: "8 12", focusKey: "upd_pub_key",
+    value: curPub,
+    placeholder: "MCowBQYDK2VwAyEA... (Public Key ONLY — never paste private key)",
+    bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
+  })
+  ui.on(pubInp, "change", fn(ev) {
+    let v = str.trim(to_str(ev.value))
+    if (len(v) > 0) {
+      st.osState.updatePublicKeys = [v]
+    } else {
+      st.osState.updatePublicKeys = []
+    }
+    st.saveOsState()
+  })
+
+  let cTest = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cTest, th, "End-to-End Signed Delta & Tamper Test")
+  ui.text(cTest, "Test a legitimately HMAC-SHA256 signed delta update, or simulate a tampered manifest to confirm POLYON rejects it immediately.", { size: 10.5, fg: th.muted })
+  let tRow = ui.box(cTest, { layout: "row", gap: 8, wrap: 1 })
+  kit.mkPill(tRow, "Test Signed Delta Update", 1, fn() { upd.simulateLocalUpdate() })
+  kit.mkPill(tRow, "Test Tampered Manifest (Reject)", 0, fn() { upd.simulateTamperedManifest() })
+}
+
 fn renderCatUpdate(p, th, rg) {
   let pend = st.osState.updatePending
   let badgeTxt = "UP TO DATE"
@@ -466,49 +521,7 @@ fn renderCatUpdate(p, th, rg) {
       sk.mkInfoRow(cHist, th, "v" + to_str(h.version) + " — " + to_str(h.title), to_str(h.status) + " · " + to_str(h.date), h.status == "Installed")
     }
   } else {
-    let cFeed = sk.mkGroupCard(p, th, rg)
-    sk.mkSectionLbl(cFeed, th, "Worldwide Manifest Feed URL")
-    ui.text(cFeed, "Point to any HTTPS manifest.pdat URL (GitHub Releases, Cloudflare R2, or self-hosted). Leave blank to check local polyon-c/os/updates/manifest.pdat.", { size: 10.5, fg: th.muted })
-    let feedInp = ui.input(cFeed, {
-      w: "100%", h: 36, pad: "8 12", focusKey: "upd_feed_url",
-      value: to_str(st.osState.updateFeedUrl),
-      placeholder: "https://updates.example.com/polyon/manifest.pdat (or blank for local)",
-      bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
-    })
-    ui.on(feedInp, "change", fn(ev) {
-      st.osState.updateFeedUrl = to_str(ev.value)
-      st.saveOsState()
-    })
-    let fRow = ui.box(cFeed, { layout: "row", gap: 8, wrap: 1 })
-    kit.mkPill(fRow, "Check Feed Now", 1, fn() { upd.checkForUpdates(1) })
-    kit.mkPill(fRow, "Use Local Feed", 0, fn() { st.osState.updateFeedUrl = ""; st.saveOsState(); st.requestRender() })
-
-    let cSig = sk.mkGroupCard(p, th, rg)
-    sk.mkSectionLbl(cSig, th, "Manifest HMAC-SHA256 Verification")
-    sk.mkToggleRow(cSig, th, "Require Signed Manifests", "Reject unsigned or tampered manifest.pdat files before staging", st.osState.updateRequireSig, fn(v) {
-      st.osState.updateRequireSig = v; st.saveOsState(); st.requestRender()
-    })
-    if (len(to_str(st.osState.updateSigStatus)) > 0) {
-      sk.mkInfoRow(cSig, th, "Last Verification Result", to_str(st.osState.updateSigStatus), str.starts(to_str(st.osState.updateSigStatus), "HMAC") == 1)
-    }
-    ui.text(cSig, "Release Signing Key (matches --key in publish_polyon_update.py):", { size: 10.5, fg: th.muted })
-    let keyInp = ui.input(cSig, {
-      w: "100%", h: 36, pad: "8 12", focusKey: "upd_sign_key",
-      value: to_str(st.osState.updateSigningKey),
-      placeholder: "POLYON-CORE-RELEASE-KEY-V1",
-      bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
-    })
-    ui.on(keyInp, "change", fn(ev) {
-      st.osState.updateSigningKey = to_str(ev.value)
-      st.saveOsState()
-    })
-
-    let cTest = sk.mkGroupCard(p, th, rg)
-    sk.mkSectionLbl(cTest, th, "End-to-End Signed Delta & Tamper Test")
-    ui.text(cTest, "Test a legitimately HMAC-SHA256 signed delta update, or simulate a tampered manifest to confirm POLYON rejects it immediately.", { size: 10.5, fg: th.muted })
-    let tRow = ui.box(cTest, { layout: "row", gap: 8, wrap: 1 })
-    kit.mkPill(tRow, "Test Signed Delta Update", 1, fn() { upd.simulateLocalUpdate() })
-    kit.mkPill(tRow, "Test Tampered Manifest (Reject)", 0, fn() { upd.simulateTamperedManifest() })
+    renderUpdateFeedTab(p, th, rg)
   }
 }
 

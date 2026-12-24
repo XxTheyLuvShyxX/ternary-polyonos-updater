@@ -160,8 +160,9 @@ let osState = {
   updateChannel: "stable",   // "stable" | "beta" | "dev"
   updateAvailable: 0,
   lastUpdateCheck: "Never",
-  updateFeedUrl: "",
+  updateFeedUrl: "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/manifest.pdat",
   updateRequireSig: 1,
+  updatePublicKeys: [],
   updateSigningKey: "POLYON-CORE-RELEASE-KEY-V1",
   updateSigStatus: "",
   updateActiveStart: 8,
@@ -616,6 +617,7 @@ fn saveOsState() {
     lastUpdateCheck: osState.lastUpdateCheck,
     updateFeedUrl: osState.updateFeedUrl,
     updateRequireSig: osState.updateRequireSig,
+    updatePublicKeys: osState.updatePublicKeys,
     updateSigningKey: osState.updateSigningKey,
     updateActiveStart: osState.updateActiveStart,
     updateActiveEnd: osState.updateActiveEnd,
@@ -967,6 +969,7 @@ fn loadOsState() {
         if (d.lastUpdateCheck != null)   { osState.lastUpdateCheck = d.lastUpdateCheck }
         if (d.updateFeedUrl != null)     { osState.updateFeedUrl = d.updateFeedUrl }
         if (d.updateRequireSig != null)  { osState.updateRequireSig = d.updateRequireSig }
+        if (d.updatePublicKeys != null)  { osState.updatePublicKeys = d.updatePublicKeys }
         if (d.updateSigningKey != null)  { osState.updateSigningKey = d.updateSigningKey }
         if (d.updateActiveStart != null) { osState.updateActiveStart = d.updateActiveStart }
         if (d.updateActiveEnd != null)   { osState.updateActiveEnd = d.updateActiveEnd }
