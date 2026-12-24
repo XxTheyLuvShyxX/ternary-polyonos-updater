@@ -1,0 +1,49 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Shared UI Kit
+//@AUTHOR: POLYON Core
+//@DESC: Reusable floating-glass pills and window control buttons
+
+import "system/state.poly" as st
+
+fn mkPill(parent, label, active, onClickFn) {
+  let th = st.getTheme()
+  let b = ui.box(parent, {
+    pad: "6 12",
+    bg: st.pick(active == 1 || active == true, th.accentSoft, th.cardBg),
+    border: st.pick(active == 1 || active == true, th.accentBorder, th.border),
+    radius: 12,
+    reactiveGlow: st.glowProp(th),
+    layout: "center"
+  })
+  ui.text(b, label, {
+    size: 11, weight: 700, font: "mono", nowrap: 1,
+    fg: st.pick(active == 1 || active == true, th.accent2, th.fg)
+  })
+  ui.on(b, "click", onClickFn)
+  return b
+}
+
+fn mkWinCtrlBtn(parent, sym, isClose, isActive, onClickFn) {
+  let th = st.getTheme()
+  let bgCol = "rgba(255,255,255,0.06)"
+  let fgCol = th.fg
+  let bdrCol = th.border
+  if (isClose == 1) {
+    bgCol = "rgba(255,59,84,0.22)"
+    fgCol = "#FF7088"
+    bdrCol = "rgba(255,59,84,0.42)"
+  } else if (isActive == 1) {
+    bgCol = th.accentSoft
+    fgCol = th.accent2
+    bdrCol = th.accentBorder
+  }
+  let b = ui.box(parent, {
+    w: 28, h: 24, layout: "center",
+    bg: bgCol, border: bdrCol, radius: 7,
+    reactiveGlow: st.glowProp(th)
+  })
+  ui.text(b, sym, { size: 10, weight: 700, font: "mono", fg: fgCol })
+  ui.on(b, "click", onClickFn)
+  return b
+}
+

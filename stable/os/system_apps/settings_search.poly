@@ -1,0 +1,271 @@
+//@POLYON_SYSTEM_MODULE
+//@HIDDEN: 1
+//@NAME: Settings Deep Search Index
+//@AUTHOR: POLYON Core
+//@DESC: Deep per-setting search index, category-grouped result cards, recent searches, and recently used settings
+
+import "system/state.poly" as st
+import "system_apps/settings_kit.poly" as sk
+
+fn idxCore() {
+  return [
+    { t: "Display Resolution & Scaling", p: "Display > Layout", c: "display", s: "layout", i: "monitor", cn: "Display & monitors", k: "resolution 720p 1080p 4k scale dpi monitor" },
+    { t: "Screen Brightness", p: "Display > Layout", c: "display", s: "layout", i: "monitor", cn: "Display & monitors", k: "brightness dim screen display" },
+    { t: "Night Light & Warm Filter", p: "Display > Color & HDR", c: "display", s: "color", i: "monitor", cn: "Display & monitors", k: "night light blue filter color warm hdr" },
+    { t: "HDR & Color Profile", p: "Display > Color & HDR", c: "display", s: "color", i: "monitor", cn: "Display & monitors", k: "hdr srgb p3 color profile contrast" },
+    { t: "Refresh Rate & VSync", p: "Display > Advanced", c: "display", s: "adv", i: "monitor", cn: "Display & monitors", k: "refresh hz fps vsync monitor" },
+    { t: "Window Corner Radius", p: "Display > Advanced", c: "display", s: "adv", i: "monitor", cn: "Display & monitors", k: "corner radius sharp subtle rounded pill window" },
+    { t: "Window Floating Shadow Depth", p: "Display > Advanced", c: "display", s: "adv", i: "monitor", cn: "Display & monitors", k: "shadow depth elevation floating window" },
+    { t: "Master Volume & Output Device", p: "Sound > Output", c: "sound", s: "out", i: "vol", cn: "Sound & audio", k: "volume master speaker audio sound mute" },
+    { t: "Channel Balance & Spatial Audio", p: "Sound > Output", c: "sound", s: "out", i: "vol", cn: "Sound & audio", k: "balance left right spatial stereo audio sound" },
+    { t: "Microphone & Input Gain", p: "Sound > Input", c: "sound", s: "in", i: "vol", cn: "Sound & audio", k: "microphone mic input gain noise suppression" },
+    { t: "Notification Sound & Chimes", p: "Sound > Mixer", c: "sound", s: "mix", i: "vol", cn: "Sound & audio", k: "notification sound chime alert system sounds mixer" },
+    { t: "App Volume Mixer", p: "Sound > Mixer", c: "sound", s: "mix", i: "vol", cn: "Sound & audio", k: "volume mixer per app sound" },
+    { t: "Do Not Disturb (DND)", p: "Notifications > Banners & DND", c: "notify", s: "banners", i: "bell", cn: "Notifications & focus", k: "do not disturb dnd notifications silence alerts" },
+    { t: "Show Toast Pop-up Banners", p: "Notifications > Banners & DND", c: "notify", s: "banners", i: "bell", cn: "Notifications & focus", k: "notifications toast popup banners alerts" },
+    { t: "Hide Notifications on Lock Screen", p: "Notifications > Banners & DND", c: "notify", s: "banners", i: "bell", cn: "Notifications & focus", k: "notifications hide lock screen privacy" },
+    { t: "Notification Badges & History", p: "Notifications > Banners & DND", c: "notify", s: "banners", i: "bell", cn: "Notifications & focus", k: "notifications badges history alerts" },
+    { t: "POLYON Focus Timer", p: "Notifications > Focus", c: "notify", s: "focus", i: "bell", cn: "Notifications & focus", k: "focus timer session notifications dnd quiet hours" },
+    { t: "Performance & Power Mode", p: "Power > Modes", c: "power", s: "modes", i: "power", cn: "Power, sleep & BIOS", k: "power mode overdrive balanced eco sleep lid" },
+    { t: "Screen & Sleep Timeouts", p: "Power > Modes", c: "power", s: "modes", i: "power", cn: "Power, sleep & BIOS", k: "sleep timeout screen off idle power" },
+    { t: "Reboot to POLYON BIOS / UEFI", p: "Power > BIOS & Snapshots", c: "power", s: "snap", i: "power", cn: "Power, sleep & BIOS", k: "bios uefi rom reboot firmware" },
+    { t: "System Snapshots & Restore", p: "Power > BIOS & Snapshots", c: "power", s: "snap", i: "power", cn: "Power, sleep & BIOS", k: "snapshot checkpoint backup restore" },
+    { t: "Storage Sense & Virtual C: Usage", p: "Storage > Usage", c: "storage", s: "usage", i: "folder", cn: "Storage & system care", k: "storage disk virtual c space vault usage" },
+    { t: "Vault Deduplication & Cleanup", p: "Storage > System Care", c: "storage", s: "care", i: "folder", cn: "Storage & system care", k: "dedup cleanup diagnostics system care temp" },
+    { t: "Snap Layouts (6-Zone Grid)", p: "Desktop > Snap & Workspaces", c: "multitask", s: "snap", i: "layers", cn: "Desktop & multitasking", k: "snap layouts grid zones multitask" },
+    { t: "Snap Assist Suggestions", p: "Desktop > Snap & Workspaces", c: "multitask", s: "snap", i: "layers", cn: "Desktop & multitasking", k: "snap assist suggestions multitask" },
+    { t: "Virtual Workspaces & Switcher", p: "Desktop > Snap & Workspaces", c: "multitask", s: "snap", i: "layers", cn: "Desktop & multitasking", k: "workspaces virtual desktop switcher carousel" },
+    { t: "Taskbar Auto-Hide & Position", p: "Desktop > Taskbar & Grid", c: "multitask", s: "bar", i: "layers", cn: "Desktop & multitasking", k: "taskbar dock autohide position home grid" }
+  ]
+}
+
+fn idxExtra() {
+  return [
+    { t: "Wallpaper & Live Shaders", p: "Personalization > Background", c: "themes", s: "bg", i: "palette", cn: "Personalization", k: "wallpaper background shader plasma aurora matrix nebula gradient solid image" },
+    { t: "Accent Color & Signature Themes", p: "Personalization > Colors", c: "themes", s: "colors", i: "palette", cn: "Personalization", k: "theme color accent solar gold crimson emerald cyan violet titanium rose hex" },
+    { t: "Transparency & Frosted Glass", p: "Personalization > Colors", c: "themes", s: "colors", i: "palette", cn: "Personalization", k: "transparency frosted glass blur glow titlebar" },
+    { t: "Lock Screen Clock & Widgets", p: "Personalization > Lock Screen", c: "themes", s: "lock", i: "palette", cn: "Personalization", k: "lock screen clock widgets personalization" },
+    { t: "System Fonts & UI Scale", p: "Personalization > Fonts", c: "themes", s: "fonts", i: "palette", cn: "Personalization", k: "font typography mono sans text" },
+    { t: "App Drawer Layout & Columns", p: "Personalization > App Drawer", c: "themes", s: "drawer", i: "palette", cn: "Personalization", k: "app drawer grid columns icons" },
+    { t: "Dynamic Reactive Glow Lighting", p: "Personalization > Lighting", c: "themes", s: "light", i: "palette", cn: "Personalization", k: "dynamic lighting reactive glow ambient" },
+    { t: "Bluetooth Radios & Paired Devices", p: "Devices > Bluetooth", c: "devices", s: "bt", i: "bolt", cn: "Bluetooth & devices", k: "bluetooth paired devices wireless audio" },
+    { t: "Mouse Speed, Cursor & Touchpad", p: "Devices > Mouse & Touchpad", c: "devices", s: "mouse", i: "bolt", cn: "Bluetooth & devices", k: "mouse pointer cursor speed touchpad natural scroll" },
+    { t: "Keyboard Repeat & Shortcuts", p: "Devices > Keyboard", c: "devices", s: "kb", i: "bolt", cn: "Bluetooth & devices", k: "keyboard repeat delay shortcuts hotkeys" },
+    { t: "Wi-Fi & Airplane Mode", p: "Network > Wi-Fi & Radios", c: "connections", s: "wifi", i: "wifi", cn: "Network & internet", k: "wifi wireless airplane mode hotspot" },
+    { t: "Ethernet, IP & DNS Settings", p: "Network > Ethernet & DNS", c: "connections", s: "eth", i: "wifi", cn: "Network & internet", k: "ethernet ip dhcp dns cloudflare quad9" },
+    { t: "VPN Tunnel, Firewall & HTTP Policy", p: "Network > VPN & Firewall", c: "connections", s: "vpn", i: "wifi", cn: "Network & internet", k: "vpn wireguard firewall proxy http sandbox" },
+    { t: "Installed Apps & Trust Verify", p: "Apps > Installed Apps", c: "apps", s: "inst", i: "grid", cn: "Apps & defaults", k: "apps installed poly verify signature" },
+    { t: "Default File Associations", p: "Apps > Defaults", c: "apps", s: "def", i: "grid", cn: "Apps & defaults", k: "defaults file associations poly pdat pxi" },
+    { t: "Startup Applications", p: "Apps > Startup", c: "apps", s: "start", i: "grid", cn: "Apps & defaults", k: "startup boot apps autostart" },
+    { t: "Date, Time, 24h & Timezone", p: "Time > Date & Time", c: "time", s: "dt", i: "clock", cn: "Time & language", k: "time clock 24h seconds timezone date" },
+    { t: "Region, Language & Keyboard Layout", p: "Time > Language", c: "time", s: "lang", i: "clock", cn: "Time & language", k: "region language locale keyboard layout" },
+    { t: "GPU Hardware Tier & FPS Cap", p: "Gaming > GPU & FPU", c: "gaming", s: "gpu", i: "bolt", cn: "Gaming, GPU & FPU", k: "gaming gpu fps tier nexys artix fpu bench" },
+    { t: "High Contrast & Reduce Motion", p: "Accessibility > Vision", c: "accessibility", s: "vis", i: "sun", cn: "Accessibility", k: "accessibility high contrast reduce motion vision color filter" },
+    { t: "Mono Audio & Live Captions", p: "Accessibility > Hearing", c: "accessibility", s: "hear", i: "sun", cn: "Accessibility", k: "accessibility hearing mono audio captions" },
+    { t: "Sticky Keys & Focus Ring", p: "Accessibility > Interaction", c: "accessibility", s: "int", i: "sun", cn: "Accessibility", k: "accessibility sticky keys focus ring interaction" },
+    { t: "Security Overview Dashboard", p: "Security > Dashboard", c: "security", s: "dash", i: "lock", cn: "Privacy & security", k: "security dashboard protection status" },
+    { t: "Guardian Antivirus & Quarantine", p: "Security > Guardian AV", c: "security", s: "av", i: "lock", cn: "Privacy & security", k: "antivirus guardian scan threat quarantine" },
+    { t: "Screen Lock (PIN, Password, Pattern)", p: "Security > Screen Lock", c: "security", s: "lock", i: "lock", cn: "Privacy & security", k: "lock screen pin password pattern credential" },
+    { t: "App Permissions & Privacy", p: "Security > Permissions", c: "security", s: "perm", i: "lock", cn: "Privacy & security", k: "permissions privacy uac telemetry camera mic" },
+    { t: "Account Name & Profile Avatar", p: "Account", c: "account", s: "main", i: "core", cn: "Account", k: "account profile name avatar administrator" },
+    { t: "POLYON Update & Release Channel", p: "POLYON Update > Overview", c: "update", s: "overview", i: "bolt", cn: "POLYON Update", k: "update software channel pause version delta check install" },
+    { t: "Active Hours & Update Schedule", p: "POLYON Update > Schedule & Reminders", c: "update", s: "schedule", i: "bolt", cn: "POLYON Update", k: "active hours schedule reminder notification permission prompt my ai update" },
+    { t: "Update History & Atomic Rollback", p: "POLYON Update > History & Rollback", c: "update", s: "history", i: "bolt", cn: "POLYON Update", k: "rollback undo previous version snapshot history" },
+    { t: "Update Manifest Feed & Delta Test", p: "POLYON Update > Feed & Delta Test", c: "update", s: "feed", i: "bolt", cn: "POLYON Update", k: "manifest pdat feed url server sha256 delta test" },
+    { t: "My AI Assistant & Context Settings", p: "My AI", c: "ai", s: "main", i: "ai", cn: "My AI", k: "ai assistant chat history context telemetry model" },
+    { t: "Device Manager, NVRAM & Event Log", p: "Control Panel (Admin)", c: "control_panel", s: "dev", i: "core", cn: "Control Panel (Admin)", k: "control panel device manager nvram registry event log post" },
+    { t: "About POLYON & Hardware Specs", p: "About POLYON", c: "about", s: "main", i: "monitor", cn: "About POLYON", k: "about specs version ternary t18 hardware" }
+  ]
+}
+
+fn getAllItems() {
+  let out = []
+  for a in idxCore() { push(out, a) }
+  for b in idxExtra() { push(out, b) }
+  return out
+}
+
+fn recordRecentSetting(label, catId, subTab) {
+  let next = [{ l: label, c: catId, s: subTab }]
+  if (st.osState.recentSettings != null) {
+    for r in st.osState.recentSettings {
+      if (r.l != label && len(next) < 6) { push(next, r) }
+    }
+  }
+  st.osState.recentSettings = next
+  st.saveOsState()
+}
+
+fn recordRecentSearch(q) {
+  let clean = str.trim(to_str(q))
+  if (len(clean) < 2) { return }
+  let next = [clean]
+  if (st.osState.recentSearches != null) {
+    for r in st.osState.recentSearches {
+      if (str.lower(to_str(r)) != str.lower(clean) && len(next) < 6) { push(next, r) }
+    }
+  }
+  st.osState.recentSearches = next
+  st.saveOsState()
+}
+
+fn removeRecentSearch(target) {
+  let next = []
+  if (st.osState.recentSearches != null) {
+    for r in st.osState.recentSearches {
+      if (to_str(r) != to_str(target)) { push(next, r) }
+    }
+  }
+  st.osState.recentSearches = next
+  st.saveOsState(); st.requestRender()
+}
+
+fn openSearchItem(item, qStr) {
+  let cid = item.c
+  let sub = item.s
+  let lbl = item.t
+  if (len(str.trim(to_str(qStr))) >= 2) { recordRecentSearch(qStr) }
+  recordRecentSetting(lbl, cid, sub)
+  st.osState.settingsCat = cid
+  if (sub != "main") { sk.setSubTab(cid, sub) }
+  st.requestRender()
+}
+
+fn renderSearchIdle(parent, th, rg) {
+  // Recently used settings card
+  let rc = ui.box(parent, {
+    layout: "col", gap: 8, w: "100%", pad: "10 12",
+    bg: th.cardBg, border: th.border, radius: 14, noHoverBorder: 1
+  })
+  ui.text(rc, "Recently used settings", { size: 11, weight: 700, fg: th.fg })
+  let recList = st.osState.recentSettings
+  if (recList == null || len(recList) == 0) {
+    recList = [
+      { l: "Notifications & focus", c: "notify", s: "banners" },
+      { l: "Personalization", c: "themes", s: "bg" },
+      { l: "Display Resolution", c: "display", s: "layout" }
+    ]
+  }
+  for r in recList {
+    let rcId = r.c; let rSub = r.s; let rLbl = r.l
+    let chip = ui.box(rc, {
+      layout: "row", align: "center", pad: "6 11", radius: 14,
+      bg: th.accentSoft, border: th.accentBorder, reactiveGlow: rg
+    })
+    ui.text(chip, rLbl, { size: 10, weight: 600, fg: th.fg, nowrap: 1 })
+    ui.on(chip, "click", fn() {
+      st.osState.settingsCat = rcId
+      if (rSub != "main") { sk.setSubTab(rcId, rSub) }
+      st.requestRender()
+    })
+  }
+
+  // Recent searches card
+  let sc = ui.box(parent, {
+    layout: "col", gap: 8, w: "100%", pad: "10 12",
+    bg: th.cardBg, border: th.border, radius: 14, noHoverBorder: 1
+  })
+  let scHdr = ui.box(sc, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(scHdr, "Recent searches", { size: 11, weight: 700, fg: th.fg })
+  if (st.osState.recentSearches != null && len(st.osState.recentSearches) > 0) {
+    let clr = ui.box(scHdr, { pad: "2 6", radius: 8, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+    ui.text(clr, "Clear all", { size: 9.5, weight: 600, fg: th.accent })
+    ui.on(clr, "click", fn() { st.osState.recentSearches = []; st.saveOsState(); st.requestRender() })
+  }
+  if (st.osState.recentSearches == null || len(st.osState.recentSearches) == 0) {
+    ui.text(sc, "Type below to search all settings", { size: 9.8, fg: th.muted })
+  } else {
+    for qItem in st.osState.recentSearches {
+      let qVal = to_str(qItem)
+      let row = ui.box(sc, {
+        layout: "row", justify: "space-between", align: "center", w: "100%", pad: "5 10",
+        bg: "rgba(255,255,255,0.05)", border: th.border, radius: 12, reactiveGlow: rg
+      })
+      ui.text(row, qVal, { size: 10, fg: th.fg, nowrap: 1 })
+      ui.on(row, "click", fn() { st.osState.settingsSearch = qVal; st.requestRender() })
+      let delBtn = ui.box(row, { w: 18, h: 18, radius: 9, layout: "center", bg: "rgba(255,255,255,0.08)" })
+      ui.text(delBtn, "x", { size: 9, weight: 700, fg: th.muted })
+      ui.on(delBtn, "click", fn() { removeRecentSearch(qVal) })
+    }
+  }
+}
+
+fn renderSearchPanel(leftScroll, th, rg) {
+  let q = str.lower(str.trim(st.osState.settingsSearch))
+  let topBar = ui.box(leftScroll, { layout: "row", justify: "space-between", align: "center", w: "100%", pad: "0 2 4 2" })
+  let backBtn = ui.box(topBar, { pad: "4 9", radius: 10, bg: th.cardBg, border: th.border, reactiveGlow: rg })
+  ui.text(backBtn, "< Categories", { size: 9.8, weight: 700, fg: th.fg })
+  ui.on(backBtn, "click", fn() { st.osState.settingsSearchActive = 0; st.osState.settingsSearch = ""; st.requestRender() })
+
+  if (len(q) == 0) {
+    ui.text(topBar, "Search", { size: 10.5, weight: 700, fg: th.accent2 })
+    renderSearchIdle(leftScroll, th, rg)
+    return
+  }
+
+  let items = getAllItems()
+  let matches = []
+  for it in items {
+    let hit = (str.contains(str.lower(it.t), q) == 1 || str.contains(str.lower(it.p), q) == 1 || str.contains(str.lower(it.cn), q) == 1 || str.contains(it.k, q) == 1)
+    if (hit) { push(matches, it) }
+  }
+  ui.text(topBar, "Results (" + to_str(len(matches)) + ")", { size: 10.5, weight: 700, fg: th.accent2 })
+
+  if (len(matches) == 0) {
+    let emptyC = ui.box(leftScroll, { w: "100%", pad: "14 12", bg: th.cardBg, border: th.border, radius: 14, noHoverBorder: 1 })
+    ui.text(emptyC, "No settings match \"" + to_str(st.osState.settingsSearch) + "\"", { size: 10.2, fg: th.muted })
+    return
+  }
+
+  // Group matching items into rounded category cards (preserving order)
+  let seenCats = []
+  for m in matches {
+    let already = 0
+    for sc in seenCats { if (sc == m.c) { already = 1 } }
+    if (already == 0) { push(seenCats, m.c) }
+  }
+
+  for catKey in seenCats {
+    let grpItems = []
+    let grpName = ""
+    let grpIcon = "core"
+    for m in matches {
+      if (m.c == catKey) {
+        push(grpItems, m)
+        grpName = m.cn
+        grpIcon = m.i
+      }
+    }
+    let card = ui.box(leftScroll, {
+      layout: "col", gap: 4, w: "100%", pad: "10 10",
+      bg: th.cardBg, border: th.border, radius: 15, noHoverBorder: 1
+    })
+    let hdr = ui.box(card, { layout: "row", align: "center", gap: 7, pad: "0 2 4 2" })
+    let ico = ui.box(hdr, { w: 20, h: 20, radius: 6, layout: "center", bg: th.accentSoft })
+    ui.icon(ico, grpIcon, { w: 11, h: 11, fg: th.accent })
+    ui.text(hdr, grpName, { size: 10.2, weight: 700, fg: th.accent2, nowrap: 1 })
+
+    for gi in grpItems {
+      let itemRef = gi
+      let row = ui.box(card, {
+        layout: "col", gap: 1, w: "100%", pad: "6 8", radius: 10,
+        bg: "rgba(255,255,255,0.03)", border: "rgba(255,255,255,0.04)", reactiveGlow: rg
+      })
+      ui.text(row, itemRef.t, { size: 10.8, weight: 600, fg: th.fg, nowrap: 1 })
+      ui.text(row, itemRef.p, { size: 8.8, fg: th.muted, nowrap: 1 })
+      ui.on(row, "click", fn() { openSearchItem(itemRef, st.osState.settingsSearch) })
+    }
+  }
+}
+
+fn jumpFirstMatch(qStr) {
+  let q = str.lower(str.trim(to_str(qStr)))
+  if (len(q) == 0) { return }
+  let items = getAllItems()
+  for it in items {
+    if (str.contains(str.lower(it.t), q) == 1 || str.contains(str.lower(it.p), q) == 1 || str.contains(str.lower(it.cn), q) == 1 || str.contains(it.k, q) == 1) {
+      openSearchItem(it, qStr)
+      return
+    }
+  }
+}

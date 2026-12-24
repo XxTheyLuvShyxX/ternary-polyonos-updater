@@ -1,0 +1,764 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Window Manager & App Discovery
+//@AUTHOR: POLYON Core
+//@DESC: Floating window lifecycle, snapping, workspaces, glass folders, and dynamic system_apps/ + apps/ loader
+
+import "system/state.poly" as st
+import "system/security.poly" as sec
+
+fn mergeTilesIntoFolder(dragId, targetId) {
+  let dTile = findTile(dragId)
+  let tTile = findTile(targetId)
+  if (dTile == null || tTile == null || dragId == targetId) { return 0 }
+  if (dTile.kind == "folder") { return 0 }
+  if (tTile.kind == "folder") {
+    if (tTile.items == null) { tTile.items = [] }
+    push(tTile.items, { id: dTile.id, title: dTile.title, icon: dTile.icon, kind: dTile.kind, path: dTile.path, trust: dTile.trust, pinned: dTile.pinned })
+  } else {
+    let fId = "folder_" + to_str(len(st.osState.tiles) + 1) + "_" + tTile.id
+    let items = [
+      { id: tTile.id, title: tTile.title, icon: tTile.icon, kind: tTile.kind, path: tTile.path, trust: tTile.trust, pinned: tTile.pinned },
+      { id: dTile.id, title: dTile.title, icon: dTile.icon, kind: dTile.kind, path: dTile.path, trust: dTile.trust, pinned: dTile.pinned }
+    ]
+    tTile.id = fId
+    tTile.title = "Folder"
+    tTile.icon = "files"
+    tTile.kind = "folder"
+    tTile.path = ""
+    tTile.items = items
+    tTile.morph = 0
+    tTile.w = 94
+    tTile.h = 102
+  }
+  let kept = []
+  for tl in st.osState.tiles {
+    if (tl.id != dragId) { push(kept, tl) }
+  }
+  st.osState.tiles = kept
+  st.saveOsState()
+  st.pushNote("Glass Folder", "Grouped apps into '" + tTile.title + "'.")
+  return 1
+}
+
+fn removeAppFromFolder(folderId, appId) {
+  let fl = findTile(folderId)
+  if (fl == null || fl.kind != "folder" || fl.items == null) { return }
+  let keptItems = []
+  let popped = null
+  for it in fl.items {
+    if (it.id == appId) { popped = it }
+    else { push(keptItems, it) }
+  }
+  if (popped != null) {
+    addTileAuto(popped)
+  }
+  fl.items = keptItems
+  if (len(fl.items) == 1) {
+    let last = fl.items[0]
+    fl.id = last.id; fl.title = last.title; fl.icon = last.icon
+    fl.kind = last.kind; fl.path = last.path; fl.trust = last.trust; fl.items = null
+    st.osState.openFolderId = ""
+  } else if (len(fl.items) == 0) {
+    let keptTiles = []
+    for tl in st.osState.tiles {
+      if (tl.id != folderId) { push(keptTiles, tl) }
+    }
+    st.osState.tiles = keptTiles
+    st.osState.openFolderId = ""
+  }
+  st.saveOsState()
+  st.requestRender()
+}
+
+fn getWorkArea() {
+  let scr = ui.screen()
+  let sw = scr.w
+  let sh = scr.h
+  let leftM = 0
+  let rightM = 0
+  let topM = 0
+  let botM = 0
+  if (st.osState.dockMode == "permanent") {
+    if (st.osState.dockEdge == "bottom") { botM = 78 }
+    if (st.osState.dockEdge == "left")   { leftM = 76 }
+    if (st.osState.dockEdge == "right")  { rightM = 76 }
+    if (st.osState.dockEdge == "top")    { topM = 78 }
+  }
+  return { x: leftM, y: topM, w: sw - leftM - rightM, h: sh - topM - botM, sw: sw, sh: sh }
+}
+
+fn findTile(id) {
+  for tl in st.osState.tiles {
+    if (tl.id == id) { return tl }
+  }
+  return null
+}
+
+fn findTileOrFolderItem(id) {
+  for tl in st.osState.tiles {
+    if (tl.id == id) { return tl }
+    if (tl.kind == "folder" && tl.items != null) {
+      for sub in tl.items {
+        if (sub.id == id) { return sub }
+      }
+    }
+  }
+  return null
+}
+
+fn countTilesOnPage(p) {
+  let c = 0
+  for tl in st.osState.tiles {
+    if (tl.page == p) { c = c + 1 }
+  }
+  return c
+}
+
+fn addTileAuto(appDef) {
+  let targetPage = 0
+  while (countTilesOnPage(targetPage) >= 12) {
+    targetPage = targetPage + 1
+  }
+  if (targetPage + 1 > st.osState.pageCount) {
+    st.osState.pageCount = targetPage + 1
+  }
+  let slot = countTilesOnPage(targetPage)
+  let col = slot % 4
+  let row = math.floor(slot / 4)
+  let tx = 44 + col * 116
+  let ty = 72 + row * 124
+  let pinVal = 0
+  if (appDef.pinned != null) { pinVal = appDef.pinned }
+  push(st.osState.tiles, {
+    id: appDef.id,
+    title: appDef.title,
+    icon: appDef.icon,
+    kind: appDef.kind,
+    path: appDef.path,
+    trust: appDef.trust,
+    pinned: pinVal,
+    page: targetPage,
+    x: tx,
+    y: ty,
+    w: 94,
+    h: 102,
+    morph: 0
+  })
+}
+
+
+
+fn pruneStaleTiles() {
+  let kept = []
+  for tl in st.osState.tiles {
+    if (tl.kind == "folder") {
+      let validItems = []
+      if (tl.items != null) {
+        for sub in tl.items {
+          if (sub.path != null && len(sub.path) > 0 && sys.fs.exists(sub.path) == 1) {
+            let sm = sec.parsePolyHeaders(sys.fs.read(sub.path))
+            if (sm.hidden != 1) { push(validItems, sub) }
+          }
+        }
+      }
+      if (len(validItems) > 0) {
+        tl.items = validItems
+        push(kept, tl)
+      }
+    } else if (tl.path != null && len(tl.path) > 0 && sys.fs.exists(tl.path) == 1) {
+      let tm = sec.parsePolyHeaders(sys.fs.read(tl.path))
+      if (tm.hidden != 1) { push(kept, tl) }
+    }
+  }
+  st.osState.tiles = kept
+}
+
+fn scanAppDirectory(dirName, isSystemApp) {
+  if (sys.fs.exists(dirName) != 1) { return }
+  let res = sys.fs.list(dirName)
+  if (res == null || res.entries == null) { return }
+  for e in res.entries {
+    let appPath = ""
+    let appId = ""
+    if (e.type == "file" && str.ends(e.name, ".poly") == 1) {
+      appPath = dirName + "/" + e.name
+      appId = str.replace(e.name, ".poly", "")
+    } else if (e.type == "dir") {
+      let mainCandidate = dirName + "/" + e.name + "/main.poly"
+      if (sys.fs.exists(mainCandidate) == 1) {
+        appPath = mainCandidate
+        appId = e.name
+      }
+    }
+    if (len(appPath) > 0) {
+      let raw = sys.fs.read(appPath)
+      let meta = sec.parsePolyHeaders(raw)
+      if (meta.hidden != 1) {
+      let trustLabel = "P: SYSTEM CORE"
+      let appKind = "sysapp"
+      let defaultPin = 1
+      if (isSystemApp == 0) {
+        let ver = sec.verifyAppSignature(appPath)
+        trustLabel = ver.status
+        appKind = "ext"
+        defaultPin = 0
+      }
+      let existing = findTileOrFolderItem(appId)
+      if (existing == null) {
+        addTileAuto({
+          id: appId,
+          title: meta.name,
+          icon: meta.icon,
+          kind: appKind,
+          path: appPath,
+          pinned: defaultPin,
+          trust: trustLabel
+        })
+      } else {
+        existing.path = appPath
+        existing.kind = appKind
+        existing.trust = trustLabel
+        if (meta.name != "App") { existing.title = meta.name }
+        if (meta.icon != "core") { existing.icon = meta.icon }
+      }
+      }
+    }
+  }
+}
+
+fn discoverApps() {
+  sec.ensureCoreCert()
+  pruneStaleTiles()
+  scanAppDirectory("system_apps", 1)
+  scanAppDirectory("apps", 0)
+  st.saveOsState()
+}
+
+fn mountWindowContent(body, win) {
+  let th = st.getTheme()
+  if (win.path == null || len(to_str(win.path)) == 0) {
+    ui.text(body, "App path not configured for: " + to_str(win.appId), { size: 12, fg: "#FF5C77" })
+    return
+  }
+  let code = sys.fs.read(win.path)
+  if (code == null || len(to_str(code)) == 0) {
+    ui.text(body, "App file missing on Virtual C: (" + win.path + ")", { size: 12, fg: "#FF5C77" })
+    return
+  }
+  try {
+    sys.exec(win.path, body)
+  } catch (e) {
+    ui.text(body, "App Runtime Error: " + to_str(e), { size: 11, font: "mono", fg: "#FF5C77" })
+  }
+}
+
+fn findWindowById(wid) {
+  for w in st.osState.windows {
+    if (w.id == wid) { return w }
+  }
+  return null
+}
+
+fn findWindowByApp(appId) {
+  for w in st.osState.windows {
+    if (w.appId == appId) { return w }
+  }
+  return null
+}
+
+fn isWindowVisibleInActiveWs(w) {
+  if (w.minimized == 1) { return 0 }
+  if (w.pinnedOnTop == 1) { return 1 }
+  if (w.workspace == st.osState.activeWorkspace) { return 1 }
+  return 0
+}
+
+fn getTopWindowId() {
+  let bestId = 0
+  let bestZ = -1
+  for w in st.osState.windows {
+    if (isWindowVisibleInActiveWs(w) == 1 && w.z > bestZ) {
+      bestZ = w.z
+      bestId = w.id
+    }
+  }
+  return bestId
+}
+
+fn focusWindow(wid) {
+  if (st.osState.topZ > 76) {
+    let baseZ = 22
+    for rw in st.osState.windows {
+      rw.z = baseZ
+      baseZ = baseZ + 2
+    }
+    st.osState.topZ = baseZ
+  }
+  st.osState.topZ = st.osState.topZ + 2
+  for w in st.osState.windows {
+    if (w.id == wid) {
+      w.z = st.osState.topZ
+      w.minimized = 0
+      if (w.pinnedOnTop != 1 && w.workspace != st.osState.activeWorkspace) {
+        st.osState.activeWorkspace = w.workspace
+      }
+    }
+  }
+}
+
+fn closeWindow(wid) {
+  let kept = []
+  for w in st.osState.windows {
+    if (w.id != wid) { push(kept, w) }
+  }
+  st.osState.windows = kept
+  if (st.osState.snapBarActiveWin == wid) { st.osState.snapBarActiveWin = 0 }
+  st.osState.snapAssist = null
+}
+
+fn closeAllWindows() {
+  st.osState.windows = []
+  st.osState.snapBarActiveWin = 0
+  st.osState.snapAssist = null
+  st.osState.drawer = "none"
+  st.requestRender()
+}
+
+fn toggleMaximizeWindow(wid) {
+  let scr = ui.screen()
+  for w in st.osState.windows {
+    if (w.id == wid) {
+      if (w.maximized == 1) {
+        w.x = w.prevX; w.y = w.prevY; w.w = w.prevW; w.h = w.prevH
+        w.maximized = 0
+      } else {
+        w.prevX = w.x; w.prevY = w.y; w.prevW = w.w; w.prevH = w.h
+        w.x = 0; w.y = 0; w.w = scr.w; w.h = scr.h
+        w.maximized = 1
+      }
+    }
+  }
+  st.osState.snapAssist = null
+}
+
+// ============================================================================
+// FULL POLYON SNAP LAYOUTS (ALL 6 GRIDS) + SNAP ASSIST (NO APP PAIRS)
+// ============================================================================
+fn getSnapZoneRect(zone) {
+  let wa = getWorkArea()
+  let gap = 10
+  let w2 = math.floor((wa.w - gap) / 2)
+  let h2 = math.floor((wa.h - gap) / 2)
+  let w60 = math.floor((wa.w - gap) * 0.60)
+  let w40 = wa.w - gap - w60
+  let w3 = math.floor((wa.w - gap * 2) / 3)
+  let w25 = math.floor((wa.w - gap * 2) * 0.25)
+  let w50c = wa.w - gap * 2 - w25 * 2
+
+  if (zone == "full") { return { x: 0, y: 0, w: wa.sw, h: wa.sh } }
+  if (zone == "l50")  { return { x: wa.x, y: wa.y, w: w2, h: wa.h } }
+  if (zone == "r50")  { return { x: wa.x + w2 + gap, y: wa.y, w: w2, h: wa.h } }
+  if (zone == "l60")  { return { x: wa.x, y: wa.y, w: w60, h: wa.h } }
+  if (zone == "r40")  { return { x: wa.x + w60 + gap, y: wa.y, w: w40, h: wa.h } }
+  if (zone == "c1")   { return { x: wa.x, y: wa.y, w: w3, h: wa.h } }
+  if (zone == "c2")   { return { x: wa.x + w3 + gap, y: wa.y, w: w3, h: wa.h } }
+  if (zone == "c3")   { return { x: wa.x + (w3 + gap) * 2, y: wa.y, w: w3, h: wa.h } }
+  if (zone == "tl")   { return { x: wa.x, y: wa.y, w: w2, h: h2 } }
+  if (zone == "tr")   { return { x: wa.x + w2 + gap, y: wa.y, w: w2, h: h2 } }
+  if (zone == "bl")   { return { x: wa.x, y: wa.y + h2 + gap, w: w2, h: h2 } }
+  if (zone == "br")   { return { x: wa.x + w2 + gap, y: wa.y + h2 + gap, w: w2, h: h2 } }
+  if (zone == "f25l") { return { x: wa.x, y: wa.y, w: w25, h: wa.h } }
+  if (zone == "f50c") { return { x: wa.x + w25 + gap, y: wa.y, w: w50c, h: wa.h } }
+  if (zone == "f25r") { return { x: wa.x + w25 + gap + w50c + gap, y: wa.y, w: w25, h: wa.h } }
+  return { x: wa.x, y: wa.y, w: wa.w, h: wa.h }
+}
+
+fn getCompanionZones(layoutId, pickedZone) {
+  let allZones = []
+  if (layoutId == "split50")  { allZones = ["l50", "r50"] }
+  if (layoutId == "split60")  { allZones = ["l60", "r40"] }
+  if (layoutId == "cols3")    { allZones = ["c1", "c2", "c3"] }
+  if (layoutId == "left2q")   { allZones = ["l50", "tr", "br"] }
+  if (layoutId == "quad4")    { allZones = ["tl", "tr", "bl", "br"] }
+  if (layoutId == "focus25")  { allZones = ["f25l", "f50c", "f25r"] }
+  let rest = []
+  for z in allZones {
+    if (z != pickedZone) {
+      let r = getSnapZoneRect(z)
+      push(rest, { zone: z, x: r.x, y: r.y, w: r.w, h: r.h })
+    }
+  }
+  return rest
+}
+
+fn isWinIdInList(wid, idList) {
+  if (idList == null) { return 0 }
+  for id in idList {
+    if (id == wid) { return 1 }
+  }
+  return 0
+}
+
+fn countOtherOpenWindows(excludeWid) {
+  let c = 0
+  for w in st.osState.windows {
+    if (w.id != excludeWid && (w.workspace == st.osState.activeWorkspace || w.pinnedOnTop == 1)) {
+      c = c + 1
+    }
+  }
+  return c
+}
+
+fn countSnapCandidates(placedIds) {
+  let c = 0
+  for w in st.osState.windows {
+    if (isWinIdInList(w.id, placedIds) == 0 && (w.workspace == st.osState.activeWorkspace || w.pinnedOnTop == 1)) {
+      c = c + 1
+    }
+  }
+  return c
+}
+
+fn snapWindow(wid, zone, layoutId) {
+  let r = getSnapZoneRect(zone)
+  for w in st.osState.windows {
+    if (w.id == wid) {
+      if (w.maximized == 0) {
+        w.prevX = w.x; w.prevY = w.y; w.prevW = w.w; w.prevH = w.h
+      }
+      w.minimized = 0
+      w.maximized = st.pick(zone == "full", 1, 0)
+      w.x = r.x; w.y = r.y; w.w = r.w; w.h = r.h
+    }
+  }
+  focusWindow(wid)
+  st.osState.snapBarActiveWin = 0
+  let placed = [wid]
+  if (layoutId != "" && zone != "full" && countSnapCandidates(placed) > 0) {
+    let emptyZ = getCompanionZones(layoutId, zone)
+    if (len(emptyZ) > 0) {
+      st.osState.snapAssist = { layoutId: layoutId, anchorWinId: wid, placedWinIds: placed, emptyZones: emptyZ }
+    } else {
+      st.osState.snapAssist = null
+    }
+  } else {
+    st.osState.snapAssist = null
+  }
+}
+
+fn snapAssistFill(wid, zone) {
+  let r = getSnapZoneRect(zone)
+  for w in st.osState.windows {
+    if (w.id == wid) {
+      if (w.maximized == 0) {
+        w.prevX = w.x; w.prevY = w.y; w.prevW = w.w; w.prevH = w.h
+      }
+      w.minimized = 0
+      w.maximized = 0
+      w.x = r.x; w.y = r.y; w.w = r.w; w.h = r.h
+    }
+  }
+  focusWindow(wid)
+  if (st.osState.snapAssist != null) {
+    let placed = st.osState.snapAssist.placedWinIds
+    if (placed == null) { placed = [st.osState.snapAssist.anchorWinId] }
+    if (isWinIdInList(wid, placed) == 0) { push(placed, wid) }
+    let rem = []
+    for ez in st.osState.snapAssist.emptyZones {
+      if (ez.zone != zone) { push(rem, ez) }
+    }
+    if (len(rem) > 0 && countSnapCandidates(placed) > 0) {
+      st.osState.snapAssist.placedWinIds = placed
+      st.osState.snapAssist.emptyZones = rem
+    } else {
+      st.osState.snapAssist = null
+    }
+  }
+  st.requestRender()
+}
+
+fn openApp(appId) {
+  st.osState.ctxMenu = null
+  st.osState.snapAssist = null
+  let existing = findWindowByApp(appId)
+  if (existing != null) {
+    let topId = getTopWindowId()
+    if (existing.id == topId && existing.minimized == 0 && st.osState.drawer == "none") {
+      // POLYON taskbar behavior: clicking active focused app minimizes it
+      existing.minimized = 1
+    } else {
+      focusWindow(existing.id)
+    }
+    st.osState.drawer = "none"
+    if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+    st.requestRender()
+    return
+  }
+  let tl = findTileOrFolderItem(appId)
+  if (tl == null) { return }
+  if (tl.kind == "folder") {
+    st.osState.openFolderId = tl.id
+    st.osState.folderRenameVal = tl.title
+    st.requestRender()
+    return
+  }
+  if (tl.kind == "ext" && tl.id != "polybench") {
+    let ver = sec.verifyAppSignature(tl.path)
+    tl.trust = ver.status
+    if (st.osState.uacRequired == 1 && ver.status != "P: VERIFIED" && st.osState.uacBypassAppId != tl.id) {
+      st.osState.uacPrompt = {
+        appId: tl.id,
+        title: st.pick(len(ver.meta.name) > 0, ver.meta.name, tl.title),
+        author: ver.meta.author,
+        desc: st.pick(len(ver.meta.desc) > 0, ver.meta.desc, "External .poly application"),
+        path: tl.path,
+        status: ver.status
+      }
+      st.requestRender()
+      return
+    }
+    st.osState.uacBypassAppId = ""
+  }
+  let wa = getWorkArea()
+  let offset = (len(st.osState.windows) % 5) * 26
+  let ww = math.min(900, math.max(560, wa.w - 150))
+  let wh = math.min(580, math.max(390, wa.h - 70))
+  let wx = math.min(wa.x + wa.w - ww, wa.x + 54 + offset)
+  let wy = math.min(wa.y + wa.h - wh, wa.y + 22 + offset)
+  st.osState.topZ = st.osState.topZ + 2
+  let w = {
+    id: st.osState.nextWinId,
+    appId: tl.id,
+    title: tl.title,
+    icon: tl.icon,
+    kind: tl.kind,
+    path: tl.path,
+    trust: tl.trust,
+    x: wx, y: wy, w: ww, h: wh,
+    prevX: wx, prevY: wy, prevW: ww, prevH: wh,
+    z: st.osState.topZ,
+    workspace: st.osState.activeWorkspace,
+    pinnedOnTop: 0,
+    volume: 100,
+    muted: 0,
+    minimized: 0,
+    maximized: 0
+  }
+  st.osState.nextWinId = st.osState.nextWinId + 1
+  push(st.osState.windows, w)
+  st.osState.drawer = "none"
+  if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+  st.requestRender()
+}
+
+fn reflowTilesAround(tid) {
+  let moved = findTile(tid)
+  if (moved == null) { return }
+  let scr = ui.screen()
+  let gx0 = 24
+  let gy0 = 26
+  let stepX = 110
+  let stepY = 118
+  let maxCols = math.max(1, math.floor((scr.w - 140) / stepX))
+  let maxRows = math.max(1, math.floor((scr.h - 80) / stepY))
+  let dSc = math.min(maxCols, math.max(1, math.round((moved.w + 16) / stepX)))
+  let dSr = math.min(maxRows, math.max(1, math.round((moved.h + 16) / stepY)))
+  let dCol = math.max(0, math.min(maxCols - dSc, math.round((moved.x - gx0) / stepX)))
+  let dRow = math.max(0, math.min(maxRows - dSr, math.round((moved.y - gy0) / stepY)))
+  moved.x = gx0 + dCol * stepX
+  moved.y = gy0 + dRow * stepY
+
+  let occ = {}
+  let rr = dRow
+  while (rr < dRow + dSr) {
+    let cc = dCol
+    while (cc < dCol + dSc) {
+      occ[to_str(cc) + "_" + to_str(rr)] = 1
+      cc = cc + 1
+    }
+    rr = rr + 1
+  }
+
+  let others = []
+  for other in st.osState.tiles {
+    if (other.id != tid && other.page == moved.page) {
+      push(others, other)
+    }
+  }
+  let oi = 0
+  while (oi < len(others)) {
+    let oj = oi + 1
+    while (oj < len(others)) {
+      let rA = math.round((others[oi].y - gy0) / stepY)
+      let cA = math.round((others[oi].x - gx0) / stepX)
+      let rB = math.round((others[oj].y - gy0) / stepY)
+      let cB = math.round((others[oj].x - gx0) / stepX)
+      if (rB < rA || (rB == rA && cB < cA)) {
+        let tmp = others[oi]
+        others[oi] = others[oj]
+        others[oj] = tmp
+      }
+      oj = oj + 1
+    }
+    oi = oi + 1
+  }
+
+  for ot in others {
+    let sc = math.min(maxCols, math.max(1, math.round((ot.w + 16) / stepX)))
+    let sr = math.min(maxRows, math.max(1, math.round((ot.h + 16) / stepY)))
+    let origC = math.max(0, math.min(maxCols - sc, math.round((ot.x - gx0) / stepX)))
+    let origR = math.max(0, math.round((ot.y - gy0) / stepY))
+    let placedC = -1
+    let placedR = -1
+    let okOrig = 1
+    let tr = origR
+    while (tr < origR + sr) {
+      let tc = origC
+      while (tc < origC + sc) {
+        if (occ[to_str(tc) + "_" + to_str(tr)] == 1) { okOrig = 0 }
+        tc = tc + 1
+      }
+      tr = tr + 1
+    }
+    if (okOrig == 1) {
+      placedC = origC
+      placedR = origR
+    } else {
+      let curR = origR
+      let curC = origC + 1
+      let scans = 0
+      let maxScans = (maxRows + 3) * maxCols
+      while (scans < maxScans) {
+        if (curC + sc > maxCols) { curC = 0; curR = curR + 1 }
+        if (curR + sr > maxRows + 2) { curR = 0; curC = 0 }
+        let ok = 1
+        let kr = curR
+        while (kr < curR + sr) {
+          let kc = curC
+          while (kc < curC + sc) {
+            if (occ[to_str(kc) + "_" + to_str(kr)] == 1) { ok = 0 }
+            kc = kc + 1
+          }
+          kr = kr + 1
+        }
+        if (ok == 1) {
+          placedC = curC
+          placedR = curR
+          break
+        }
+        curC = curC + 1
+        scans = scans + 1
+      }
+    }
+    if (placedC < 0) { placedC = origC; placedR = origR }
+    ot.x = gx0 + placedC * stepX
+    ot.y = gy0 + placedR * stepY
+    let pr = placedR
+    while (pr < placedR + sr) {
+      let pc = placedC
+      while (pc < placedC + sc) {
+        occ[to_str(pc) + "_" + to_str(pr)] = 1
+        pc = pc + 1
+      }
+      pr = pr + 1
+    }
+  }
+}
+
+fn setTileSize(tid, nw, nh) {
+  let tl = findTile(tid)
+  if (tl == null) { return }
+  let stepX = 110
+  let stepY = 118
+  let sc = math.max(1, math.min(3, math.round((nw + 16) / stepX)))
+  let sr = math.max(1, math.min(3, math.round((nh + 16) / stepY)))
+  if (sc * sr > 6) {
+    if ((nw / stepX) >= (nh / stepY)) { sr = 2 } else { sc = 2 }
+  }
+  tl.w = sc * stepX - 16
+  tl.h = sr * stepY - 16
+  tl.morph = st.pick(sc == 1 && sr == 1, 0, 1)
+  reflowTilesAround(tid)
+  st.saveOsState()
+  st.requestRender()
+}
+
+fn enterResizeMode(tid) {
+  let tl = findTile(tid)
+  if (tl == null) { return }
+  st.osState.ctxMenu = null
+  st.osState.resizingTileId = tid
+  if (tl.morph == 0 && tl.w < 170 && tl.h < 140) {
+    tl.morph = 1
+    tl.w = 204
+    tl.h = 102
+    reflowTilesAround(tid)
+  }
+  st.saveOsState()
+  st.requestRender()
+}
+
+fn exitResizeMode() {
+  st.osState.resizingTileId = ""
+  st.saveOsState()
+  st.requestRender()
+}
+
+
+// Wire WM callbacks into shared kernel bus for state/My AI
+st.kernel.findWindowById = findWindowById
+st.kernel.getTopWindowId = getTopWindowId
+st.kernel.openApp = openApp
+st.kernel.closeAllWindows = closeAllWindows
+st.kernel.discoverApps = discoverApps
+st.kernel.enterResizeMode = enterResizeMode
+
+fn toggleShowDesktop() {
+  let visibleIds = []
+  for w in st.osState.windows {
+    if (w.minimized != 1) { push(visibleIds, w.id) }
+  }
+  if (len(visibleIds) > 0) {
+    st.osState.showDesktopHiddenIds = visibleIds
+    for w in st.osState.windows {
+      if (w.minimized != 1) { w.minimized = 1 }
+    }
+    st.osState.drawer = "none"
+    st.osState.ctxMenu = null
+  } else if (len(st.osState.showDesktopHiddenIds) > 0) {
+    for rid in st.osState.showDesktopHiddenIds {
+      let rw = findWindowById(rid)
+      if (rw != null) { rw.minimized = 0 }
+    }
+    st.osState.showDesktopHiddenIds = []
+  }
+  st.requestRender()
+}
+
+fn addAppToHome(appId, title, icon) {
+  let existing = findTile(appId)
+  if (existing != null) {
+    existing.page = st.osState.page
+    reflowTilesAround(appId)
+    st.saveOsState()
+    st.pushNote("Home Screen", title + " moved to current page")
+    st.requestRender()
+    return
+  }
+  let scr = ui.screen()
+  let gx0 = 24
+  let gy0 = 26
+  let stepX = 110
+  let stepY = 118
+  let maxCols = math.max(1, math.floor((scr.w - 140) / stepX))
+  let newTile = {
+    id: appId, kind: "app", title: title, icon: icon,
+    path: "apps/" + appId + ".poly", trust: "P: VERIFIED",
+    x: gx0, y: gy0, w: 94, h: 102, morph: 0, page: st.osState.page
+  }
+  push(st.osState.tiles, newTile)
+  reflowTilesAround(appId)
+  st.saveOsState()
+  st.pushNote("Home Screen", "Added " + title + " to Home Screen")
+  st.requestRender()
+}

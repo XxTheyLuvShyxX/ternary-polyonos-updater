@@ -1,0 +1,139 @@
+//@POLYON_SYSTEM_MODULE
+//@HIDDEN: 1
+//@NAME: Settings UI Kit
+//@AUTHOR: POLYON Core
+//@DESC: Reusable POLYON Settings hero cards, sub-tabs, toggle rows, sliders, and pill selectors
+
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+
+fn getSubTab(catId, defaultTab) {
+  if (st.osState.settingsSubTab == null) { st.osState.settingsSubTab = {} }
+  let cur = st.osState.settingsSubTab[catId]
+  if (cur == null || len(to_str(cur)) == 0) { return defaultTab }
+  return to_str(cur)
+}
+
+fn setSubTab(catId, tabId) {
+  if (st.osState.settingsSubTab == null) { st.osState.settingsSubTab = {} }
+  st.osState.settingsSubTab[catId] = tabId
+  st.requestRender()
+}
+
+fn mkGroupCard(parent, th, rg) {
+  return ui.box(parent, {
+    layout: "col", gap: 10, pad: 14, w: "100%",
+    bg: th.cardBg, border: th.border, radius: 18, reactiveGlow: rg
+  })
+}
+
+fn mkHeroCard(parent, th, rg, iconName, title, subtitle, badgeText, badgeOk) {
+  let card = ui.box(parent, {
+    layout: "row", justify: "space-between", align: "center", gap: 12, pad: "14 16", w: "100%",
+    bg: th.cardBg, border: th.accentBorder, radius: 20, glow: th.glow, reactiveGlow: rg
+  })
+  let left = ui.box(card, { layout: "row", align: "center", gap: 12 })
+  let icoWrap = ui.box(left, {
+    w: 44, h: 44, radius: 14, layout: "center",
+    bg: th.accentSoft, border: th.accentBorder
+  })
+  ui.icon(icoWrap, iconName, { w: 22, h: 22, fg: th.accent })
+  let txt = ui.box(left, { layout: "col", gap: 2 })
+  ui.text(txt, title, { size: 15.5, weight: 700, fg: th.fg })
+  ui.text(txt, subtitle, { size: 10.2, fg: th.muted })
+  if (len(to_str(badgeText)) > 0) {
+    let bCol = st.pick(badgeOk == 1, "#3CE38E", th.accent2)
+    let pill = ui.box(card, {
+      pad: "5 12", radius: 12, layout: "center",
+      bg: st.pick(badgeOk == 1, "rgba(60,227,142,0.14)", th.accentSoft),
+      border: st.pick(badgeOk == 1, "rgba(60,227,142,0.45)", th.accentBorder)
+    })
+    ui.text(pill, badgeText, { size: 9.8, weight: 700, font: "mono", fg: bCol })
+  }
+  return card
+}
+
+fn mkSubTabs(parent, th, catId, defaultTab, tabs) {
+  let cur = getSubTab(catId, defaultTab)
+  let bar = ui.box(parent, {
+    layout: "row", gap: 6, pad: "4 4", w: "100%",
+    bg: "rgba(255,255,255,0.03)", border: th.border, radius: 14
+  })
+  for tb in tabs {
+    let tid = tb.id
+    let act = (cur == tid)
+    let btn = ui.box(bar, {
+      pad: "6 12", radius: 10, layout: "center",
+      bg: st.pick(act, th.accentSoft, "rgba(0,0,0,0)"),
+      border: st.pick(act, th.accentBorder, "rgba(0,0,0,0)")
+    })
+    ui.text(btn, tb.label, { size: 10.5, weight: st.pick(act, 700, 500), fg: st.pick(act, th.accent2, th.muted), nowrap: 1 })
+    ui.on(btn, "click", fn() { setSubTab(catId, tid) })
+  }
+  return cur
+}
+
+fn mkSectionLbl(parent, th, title) {
+  ui.text(parent, str.upper(title), { size: 9.8, weight: 700, font: "mono", fg: th.accent2 })
+}
+
+fn mkToggleRow(card, th, title, sub, isOn, onToggle) {
+  let row = ui.box(card, {
+    layout: "row", justify: "space-between", align: "center", gap: 10, w: "100%", pad: "2 0"
+  })
+  let txtCol = ui.box(row, { layout: "col", gap: 2, w: "80%" })
+  ui.text(txtCol, title, { size: 11.8, weight: 700, fg: th.fg })
+  if (len(to_str(sub)) > 0) {
+    ui.text(txtCol, sub, { size: 9.8, fg: th.muted })
+  }
+  let tg = ui.toggle(row, isOn, {
+    checked: isOn, w: 46, h: 26, radius: 13,
+    accent: th.accent, bg: "rgba(255,255,255,0.12)"
+  })
+  ui.on(tg, "change", fn(val) {
+    let next = st.pick(val > 0, 1, 0)
+    onToggle(next)
+  })
+}
+
+fn mkSliderRow(card, th, sKey, title, val, minV, maxV, unit, onSet) {
+  let col = ui.box(card, { layout: "col", gap: 6, w: "100%" })
+  let hdr = ui.box(col, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(hdr, title, { size: 11.5, weight: 700, fg: th.fg })
+  ui.text(hdr, to_str(math.round(val)) + unit, { size: 10.2, font: "mono", fg: th.accent2 })
+  let trackW = 360
+  let track = ui.box(col, {
+    w: trackW, h: 22, radius: 11,
+    bg: "rgba(255,255,255,0.10)", border: "rgba(255,255,255,0.14)",
+    sliderTrack: 1, sliderKey: "set_" + sKey, sliderMin: minV, sliderMax: maxV
+  })
+  let pct = math.max(0, math.min(1, (val - minV) / math.max(1, (maxV - minV))))
+  let fillW = math.max(22, math.round(trackW * pct))
+  ui.box(track, {
+    pos: "absolute", x: 0, y: 0, w: fillW, h: 22, radius: 11,
+    bg: th.accent, glow: th.glow, pointerEvents: "none"
+  })
+  ui.on(track, "change", fn(nv) { onSet(math.round(nv)) })
+}
+
+fn mkPillsRow(card, th, title, sub, opts, curVal, onPick) {
+  let col = ui.box(card, { layout: "col", gap: 5, w: "100%" })
+  ui.text(col, title, { size: 11.5, weight: 700, fg: th.fg })
+  if (len(to_str(sub)) > 0) {
+    ui.text(col, sub, { size: 9.8, fg: th.muted })
+  }
+  let row = ui.box(col, { layout: "row", gap: 6, w: "100%" })
+  for op in opts {
+    let ov = op.v
+    let act = (to_str(curVal) == to_str(ov))
+    kit.mkPill(row, op.l, act, fn() { onPick(ov) })
+  }
+}
+
+fn mkInfoRow(card, th, label, value, isAccent) {
+  let row = ui.box(card, {
+    layout: "row", justify: "space-between", align: "center", w: "100%", pad: "3 0"
+  })
+  ui.text(row, label, { size: 10.8, fg: th.muted })
+  ui.text(row, to_str(value), { size: 10.8, weight: 700, font: "mono", fg: st.pick(isAccent == 1, th.accent2, th.fg) })
+}

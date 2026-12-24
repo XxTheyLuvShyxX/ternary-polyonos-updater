@@ -1,0 +1,235 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Settings
+//@ICON: settings
+//@AUTHOR: POLYON Core
+//@DESC: Full POLYON modular Settings hub with Home Dashboard, 20 categories, sub-tabs, and live NVRAM auto-save
+
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+import "system/wm.poly" as wm
+import "system_apps/settings_kit.poly" as sk
+import "system_apps/settings_sys.poly" as ssys
+import "system_apps/settings_personal.poly" as sper
+import "system_apps/settings_sec.poly" as ssec
+import "system_apps/settings_search.poly" as ssrch
+
+fn renderCatHomeDash(p, th, rg, hwLive) {
+  let gpuI = sys.gpu.info()
+  sk.mkHeroCard(p, th, rg, "monitor", st.osState.accountName + " — POLYON Workstation",
+    to_str(gpuI.board) + "  ·  " + to_str(gpuI.resolution) + "  ·  POLYON OS v29.0",
+    "ONLINE", 1)
+
+  // Quick Recommended Settings Grid (POLYON Home Dashboard)
+  let cRec = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cRec, th, "Recommended & Quick Access")
+  let g1 = ui.box(cRec, { layout: "grid", cols: "1fr 1fr", gap: 8, w: "100%" })
+  let quickItems = [
+    { cat: "themes",      ico: "grid",   t: "Personalization",   s: th.name + " · " + str.upper(st.osState.wallpaperMode) },
+    { cat: "display",     ico: "sun",    t: "Display & Scale",   s: to_str(gpuI.resolution) + " · " + to_str(st.osState.uiScale) + "%" },
+    { cat: "security",    ico: "lock",   t: "POLYON Guardian",   s: st.pick(len(st.osState.guardianThreats) == 0, "Protected", "Action Needed") + " · Lock: " + str.upper(st.osState.lockMode) },
+    { cat: "connections", ico: "wifi",   t: "Network & VPN",     s: "DNS " + to_str(st.osState.dnsMode) + " · FW " + str.upper(st.osState.firewallLevel) },
+    { cat: "sound",       ico: "volume", t: "Sound & Mixer",     s: "Vol " + to_str(st.osState.volume) + "% · " + to_str(st.osState.sampleRate) },
+    { cat: "storage",     ico: "clip",   t: "Storage Sense",     s: st.pick(st.osState.storageSense == 1, "Auto-Clean On", "Manual") + " · 250 GB NVMe" }
+  ]
+  for qi in quickItems {
+    let qCat = qi.cat
+    let card = ui.box(g1, {
+      layout: "row", align: "center", gap: 10, pad: "10 12", radius: 14,
+      bg: "rgba(255,255,255,0.03)", border: th.border, reactiveGlow: rg
+    })
+    let ic = ui.box(card, { w: 32, h: 32, radius: 10, layout: "center", bg: th.accentSoft, border: th.accentBorder })
+    ui.icon(ic, qi.ico, { w: 16, h: 16, fg: th.accent })
+    let tx = ui.box(card, { layout: "col", gap: 1 })
+    ui.text(tx, qi.t, { size: 11.2, weight: 700, fg: th.fg })
+    ui.text(tx, qi.s, { size: 9.2, font: "mono", fg: th.muted })
+    ui.on(card, "click", fn() { st.osState.settingsCat = qCat; st.requestRender() })
+  }
+
+  // Instant Personalize Your Device Card
+  let cTh = sk.mkGroupCard(p, th, rg)
+  let thHdr = ui.box(cTh, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  sk.mkSectionLbl(thHdr, th, "Personalize Your Device")
+  kit.mkPill(thHdr, "All Personalization ->", 0, fn() { st.osState.settingsCat = "themes"; st.requestRender() })
+  let swRow = ui.box(cTh, { layout: "row", gap: 6, w: "100%" })
+  let quickThemes = [
+    { id: "solar", l: "Solar" }, { id: "gold", l: "Gold" }, { id: "crimson", l: "Crimson" },
+    { id: "emerald", l: "Emerald" }, { id: "cyan", l: "Cyan" }, { id: "violet", l: "Violet" }
+  ]
+  for qt in quickThemes {
+    let qid = qt.id
+    kit.mkPill(swRow, qt.l, st.osState.themeId == qid && len(st.osState.customAccent) == 0, fn() {
+      st.osState.themeId = qid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
+    })
+  }
+}
+
+fn renderSettingsSidebar(shell, th, rg, availH) {
+  let leftPane = ui.box(shell, {
+    layout: "col", justify: "space-between", gap: 8, h: availH, pad: "2 6 2 2",
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+  let inSearch = (st.osState.settingsSearchActive == 1 || len(st.osState.settingsSearch) > 0)
+  let sKey = st.pick(inSearch, "settings_sidebar_search", "settings_sidebar")
+  let leftScroll = ui.box(leftPane, {
+    layout: "col", gap: 6, w: "100%", h: math.max(200, availH - 50), pad: "0 14 4 0", scroll: 1, scrollKey: sKey,
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+
+  if (inSearch) {
+    ssrch.renderSearchPanel(leftScroll, th, rg)
+  } else {
+    ui.text(leftScroll, "Settings", { size: 19, weight: 700, fg: th.fg })
+
+    let isAcc = (st.osState.settingsCat == "account")
+    let accCard = ui.box(leftScroll, {
+      layout: "row", justify: "space-between", align: "center", w: "100%", pad: "9 12",
+      bg: st.pick(isAcc, th.accentSoft, th.cardBg),
+      border: st.pick(isAcc, th.accentBorder, th.border),
+      radius: 16, reactiveGlow: rg
+    })
+    let accTxt = ui.box(accCard, { layout: "col", gap: 1 })
+    ui.text(accTxt, st.osState.accountName, { size: 12, weight: 700, fg: th.fg, nowrap: 1 })
+    ui.text(accTxt, "Local Administrator", { size: 9.2, fg: th.muted })
+    let accBadge = ui.box(accCard, { w: 30, h: 30, radius: 15, layout: "center", bg: th.accent })
+    ui.icon(accBadge, st.osState.accountIcon, { w: 15, h: 15, fg: "#0A0A0D" })
+    ui.on(accCard, "click", fn() {
+      st.osState.settingsCat = "account"
+      ssrch.recordRecentSetting("Account", "account", "main")
+      st.requestRender()
+    })
+
+    let cats = [
+      { id: "home",          grp: 1, label: "Home",                    icon: "home" },
+      { id: "display",       grp: 2, label: "Display & monitors",      icon: "monitor" },
+      { id: "sound",         grp: 2, label: "Sound & audio",           icon: "vol" },
+      { id: "notify",        grp: 2, label: "Notifications & focus",   icon: "bell" },
+      { id: "power",         grp: 2, label: "Power, sleep & BIOS",     icon: "power" },
+      { id: "storage",       grp: 2, label: "Storage & system care",   icon: "folder" },
+      { id: "multitask",     grp: 2, label: "Desktop & multitasking",  icon: "layers" },
+      { id: "devices",       grp: 3, label: "Bluetooth & devices",     icon: "bolt" },
+      { id: "connections",   grp: 3, label: "Network & internet",      icon: "wifi" },
+      { id: "themes",        grp: 3, label: "Personalization",         icon: "palette" },
+      { id: "apps",          grp: 4, label: "Apps & defaults",         icon: "grid" },
+      { id: "time",          grp: 4, label: "Time & language",         icon: "clock" },
+      { id: "gaming",        grp: 4, label: "Gaming, GPU & FPU",       icon: "bolt" },
+      { id: "accessibility", grp: 4, label: "Accessibility",           icon: "sun" },
+      { id: "security",      grp: 5, label: "Privacy & security",      icon: "lock" },
+      { id: "update",        grp: 5, label: "POLYON Update",           icon: "bolt" },
+      { id: "ai",            grp: 5, label: "My AI",                   icon: "ai" },
+      { id: "control_panel", grp: 5, label: "Control Panel (Admin)",   icon: "core" },
+      { id: "about",         grp: 5, label: "About POLYON",            icon: "monitor" }
+    ]
+
+    let lastGrp = 0
+    for ct in cats {
+      let cid = ct.id
+      let clbl = ct.label
+      if (lastGrp != 0 && ct.grp != lastGrp) {
+        ui.box(leftScroll, { w: "100%", h: 1, bg: th.border, noHoverBorder: 1 })
+      }
+      lastGrp = ct.grp
+      let active = (st.osState.settingsCat == cid)
+      let cRow = ui.box(leftScroll, {
+        layout: "row", align: "center", gap: 9, w: "100%", pad: "7 10",
+        bg: st.pick(active, th.accentSoft, "rgba(0,0,0,0)"),
+        border: st.pick(active, th.accentBorder, "rgba(0,0,0,0)"),
+        radius: 13, reactiveGlow: rg
+      })
+      let icoBg = ui.box(cRow, {
+        w: 24, h: 24, radius: 8, layout: "center",
+        bg: st.pick(active, th.accent, "rgba(255,255,255,0.08)")
+      })
+      ui.icon(icoBg, ct.icon, { w: 13, h: 13, fg: st.pick(active, "#0A0A0D", th.accent2) })
+      ui.text(cRow, clbl, { size: 11, weight: st.pick(active, 700, 500), fg: th.fg, nowrap: 1 })
+      ui.on(cRow, "click", fn() {
+        st.osState.settingsCat = cid
+        ssrch.recordRecentSetting(clbl, cid, "main")
+        st.requestRender()
+      })
+    }
+  }
+
+  // Bottom-Docked Search Pill (focusKey keeps keyboard focus locked even as results update above!)
+  let srchPill = ui.box(leftPane, {
+    layout: "row", align: "center", justify: "space-between", gap: 8, w: "100%", h: 38, pad: "0 12",
+    bg: "rgba(10,12,18,0.92)", border: th.accentBorder, radius: 19, glow: th.glow, reactiveGlow: rg, noHoverBorder: 1
+  })
+  ui.icon(srchPill, "search", { w: 14, h: 14, fg: th.accent })
+  let sInp = ui.input(srchPill, {
+    w: 156, h: 26, value: st.osState.settingsSearch, focusKey: "settings_search",
+    placeholder: st.pick(inSearch, "What are you looking for?", "Search"),
+    bg: "rgba(0,0,0,0)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+  })
+  ui.on(sInp, "click", fn() {
+    if (st.osState.settingsSearchActive != 1) {
+      st.osState.settingsSearchActive = 1
+      st.requestRender()
+    }
+  })
+  ui.on(sInp, "change", fn(val) {
+    st.osState.settingsSearchActive = 1
+    st.osState.settingsSearch = to_str(val)
+    st.requestRender()
+  })
+  ui.on(sInp, "enter", fn(val) { ssrch.jumpFirstMatch(val) })
+  let sRight = ui.box(srchPill, { w: 20, h: 20, layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  if (inSearch) {
+    ui.text(sRight, "X", { size: 10, weight: 700, font: "mono", fg: th.accent })
+    ui.on(sRight, "click", fn() {
+      if (len(st.osState.settingsSearch) > 0) {
+        st.osState.settingsSearch = ""
+      } else {
+        st.osState.settingsSearchActive = 0
+      }
+      st.requestRender()
+    })
+  } else {
+    ui.icon(sRight, "mic", { w: 13, h: 13, fg: th.accent })
+    ui.on(sRight, "click", fn() { st.osState.drawer = "ai"; st.requestRender() })
+  }
+}
+
+fn renderSettingsApp(body) {
+  let th = st.getTheme()
+  let rg = st.glowProp(th)
+  let hwLive = hw.info()
+  let scr = ui.screen()
+  let sWin = wm.findWindowByApp("settings")
+  let winH = 560
+  if (sWin != null) { winH = st.pick(sWin.maximized == 1, scr.h, sWin.h) }
+  let availH = math.max(340, winH - 72)
+
+  let shell = ui.box(body, {
+    layout: "grid", cols: "248px 1fr", gap: 14, w: "100%", h: availH,
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+  renderSettingsSidebar(shell, th, rg, availH)
+
+  let rightPane = ui.box(shell, {
+    layout: "col", gap: 12, h: availH, pad: "4 16 14 6", scroll: 1, scrollKey: "settings_pane_" + st.osState.settingsCat,
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+  let cur = st.osState.settingsCat
+  if (cur == "home")              { renderCatHomeDash(rightPane, th, rg, hwLive) }
+  else if (cur == "display")      { ssys.renderCatDisplay(rightPane, th, rg, hwLive, scr) }
+  else if (cur == "sound")        { ssys.renderCatSound(rightPane, th, rg) }
+  else if (cur == "notify")       { ssys.renderCatNotify(rightPane, th, rg) }
+  else if (cur == "power")        { ssys.renderCatPower(rightPane, th, rg) }
+  else if (cur == "storage")      { ssys.renderCatStorage(rightPane, th, rg) }
+  else if (cur == "multitask")    { ssys.renderCatHome(rightPane, th, rg) }
+  else if (cur == "devices")      { sper.renderCatDevices(rightPane, th, rg) }
+  else if (cur == "connections")  { sper.renderCatConnections(rightPane, th, rg) }
+  else if (cur == "themes")       { sper.renderCatThemes(rightPane, th, rg) }
+  else if (cur == "time")         { sper.renderCatTime(rightPane, th, rg) }
+  else if (cur == "accessibility"){ sper.renderCatAccessibility(rightPane, th, rg) }
+  else if (cur == "security")     { ssec.renderCatSecurity(rightPane, th, rg) }
+  else if (cur == "apps")         { ssec.renderCatApps(rightPane, th, rg) }
+  else if (cur == "account")      { ssec.renderCatAccount(rightPane, th, rg) }
+  else if (cur == "gaming")       { ssec.renderCatGaming(rightPane, th, rg, hwLive) }
+  else if (cur == "ai")           { ssec.renderCatAi(rightPane, th, rg) }
+  else if (cur == "update")       { ssec.renderCatUpdate(rightPane, th, rg) }
+  else if (cur == "control_panel"){ ssec.renderCatControlPanel(rightPane, th, rg) }
+  else                            { ssec.renderCatAbout(rightPane, th, rg, hwLive) }
+}
+
+renderSettingsApp(container)

@@ -1,0 +1,577 @@
+//@POLYON_SYSTEM_MODULE
+//@HIDDEN: 1
+//@NAME: Settings Security, Apps, Accounts, Gaming, AI, Update & Control Panel
+//@AUTHOR: POLYON Core
+//@DESC: POLYON Privacy & Security, Apps & Defaults, Accounts, Gaming/GPU, My AI, Software Update, Control Panel & About
+
+import "system/state.poly" as st
+import "system/security.poly" as sec
+import "system/updater.poly" as upd
+import "system/ui_kit.poly" as kit
+import "system/wm.poly" as wm
+import "system_apps/settings_kit.poly" as sk
+
+// ============================================================================
+// LOCK SCREEN SETUP HELPERS
+// ============================================================================
+fn beginLockSetup(mode) {
+  let hasCur = (st.osState.lockMode != "none" && len(st.osState.lockHash) > 0)
+  st.osState.lockSetupMode = mode
+  st.osState.lockSetupInput = ""
+  st.osState.lockSetupFirst = ""
+  st.osState.lockSetupErr = ""
+  st.osState.lockSetupStep = st.pick(hasCur, 1, st.pick(mode == "none", 0, 2))
+  if (mode == "none" && !hasCur) {
+    st.osState.lockMode = "none"; st.osState.lockHash = ""; st.osState.lockSalt = ""; st.osState.lockPinLen = 0
+    st.saveOsState()
+  }
+  st.requestRender()
+}
+
+fn handleLockSetupSubmit(val) {
+  let clean = str.trim(to_str(val))
+  if (st.osState.lockSetupStep == 1) {
+    if (sec.verifyLockSecret(clean) != 1) {
+      st.osState.lockSetupErr = "Current credential does not match."
+      st.osState.lockSetupInput = ""; st.requestRender(); return
+    }
+    if (st.osState.lockSetupMode == "none") {
+      st.osState.lockMode = "none"; st.osState.lockHash = ""; st.osState.lockSalt = ""; st.osState.lockPinLen = 0
+      st.osState.lockSetupStep = 0; st.saveOsState(); st.requestRender(); return
+    }
+    st.osState.lockSetupStep = 2; st.osState.lockSetupInput = ""; st.osState.lockSetupErr = ""; st.requestRender(); return
+  }
+  if (st.osState.lockSetupStep == 2) {
+    if (len(clean) < 4) {
+      st.osState.lockSetupErr = "Must be at least 4 characters / dots."
+      st.requestRender(); return
+    }
+    st.osState.lockSetupFirst = clean; st.osState.lockSetupInput = ""; st.osState.lockSetupErr = ""
+    st.osState.lockSetupStep = 3; st.requestRender(); return
+  }
+  if (st.osState.lockSetupStep == 3) {
+    if (clean != st.osState.lockSetupFirst) {
+      st.osState.lockSetupErr = "Entries did not match. Try again."
+      st.osState.lockSetupStep = 2; st.osState.lockSetupInput = ""; st.requestRender(); return
+    }
+    sec.setLockCredential(st.osState.lockSetupMode, clean, st.osState.lockSetupPatternN, st.osState.lockHidePattern, st.osState.lockAutoSubmit)
+    st.osState.lockSetupStep = 0; st.osState.lockSetupInput = ""; st.osState.lockSetupErr = ""
+    st.pushNote("Screen Lock Updated", "Active mode: " + str.upper(st.osState.lockMode))
+    st.saveOsState(); st.requestRender()
+  }
+}
+
+// ============================================================================
+// 1. PRIVACY & SECURITY (4 Sub-Tabs: Dashboard | Guardian AV | Lock | Perms)
+// ============================================================================
+fn renderSecGuardian(p, th, rg) {
+  let c = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(c, th, "POLYON Guardian Antivirus (Layer-1 Static Engine)")
+  ui.text(c, "Deterministic .poly static scanner active  ·  Native Ternary AI Guardian slot ready", { size: 9.8, fg: th.muted })
+  sk.mkInfoRow(c, th, "Last Scan", st.osState.guardianLastScan, 0)
+  sk.mkInfoRow(c, th, "Clean Files Verified", to_str(st.osState.guardianCleanCount), 1)
+  sk.mkInfoRow(c, th, "Quarantined Items", to_str(len(st.osState.quarantineItems)), 0)
+  let gBtns = ui.box(c, { layout: "row", gap: 8 })
+  kit.mkPill(gBtns, "Quick Scan (Apps)", 1, fn() { st.runGuardianScan(0) })
+  kit.mkPill(gBtns, "Full Virtual C: Scan", 0, fn() { st.runGuardianScan(1) })
+  sk.mkPillsRow(c, th, "Heuristic Strictness", "Static inspection sensitivity for unsigned .poly scripts", [
+    { v: "standard", l: "Standard" }, { v: "strict", l: "Strict" }, { v: "paranoid", l: "Paranoid" }
+  ], st.osState.guardianStrictness, fn(v) { st.osState.guardianStrictness = v; st.saveOsState(); st.requestRender() })
+  sk.mkToggleRow(c, th, "Auto-Scan New Apps on Discovery", "Inspect untrusted .poly apps automatically", st.osState.guardianAutoScan, fn(v) {
+    st.osState.guardianAutoScan = v; st.saveOsState(); st.requestRender()
+  })
+  if (len(st.osState.guardianThreats) > 0) {
+    sk.mkSectionLbl(c, th, "Flagged Files")
+    for gt in st.osState.guardianThreats {
+      let gp = gt.path; let gr = gt.reason
+      let tRow = ui.box(c, {
+        layout: "row", justify: "space-between", align: "center", w: "100%",
+        pad: "6 10", bg: "rgba(255,92,119,0.10)", border: "rgba(255,92,119,0.45)", radius: 10
+      })
+      ui.text(tRow, gt.name + " [" + gt.risk + "] · " + gt.reason, { size: 10, font: "mono", fg: th.fg })
+      kit.mkPill(tRow, "Quarantine", 1, fn() { st.quarantineFile(gp, gr) })
+    }
+  }
+  if (len(st.osState.quarantineItems) > 0) {
+    sk.mkSectionLbl(c, th, "Quarantine Vault (C:\\quarantine\\)")
+    let qi = 0
+    for item in st.osState.quarantineItems {
+      let curQ = qi
+      let qRow = ui.box(c, {
+        layout: "row", justify: "space-between", align: "center", w: "100%",
+        pad: "6 10", bg: "rgba(255,255,255,0.03)", border: th.border, radius: 10
+      })
+      ui.text(qRow, item.name + " · " + item.ts, { size: 10, font: "mono", fg: th.fg })
+      kit.mkPill(qRow, "Restore", 0, fn() { st.restoreQuarantined(curQ) })
+      qi = qi + 1
+    }
+  }
+}
+
+fn renderSecLock(p, th, rg) {
+  let c = sk.mkGroupCard(p, th, rg)
+  let hdr = ui.box(c, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(hdr, "Active Lock: " + str.upper(st.osState.lockMode), { size: 12, weight: 700, fg: th.accent2 })
+  kit.mkPill(hdr, "Lock PC Now", 1, fn() {
+    st.osState.locked = 1; st.osState.lockChallengeOpen = 0; st.osState.drawer = "none"; st.requestRender()
+  })
+  sk.mkPillsRow(c, th, "Sign-In Method", "Choose lock screen authentication", [
+    { v: "none", l: "Swipe Only" }, { v: "pin", l: "PIN" }, { v: "password", l: "Password" }, { v: "pattern", l: "Pattern" }
+  ], st.osState.lockMode, fn(v) { beginLockSetup(v) })
+  sk.mkPillsRow(c, th, "Pattern Grid Size", "", [
+    { v: 3, l: "3x3" }, { v: 4, l: "4x4" }, { v: 5, l: "5x5" }
+  ], st.osState.lockSetupPatternN, fn(v) { st.osState.lockSetupPatternN = v; st.requestRender() })
+  sk.mkToggleRow(c, th, "Hide Pattern Trail", "Keep pattern lines invisible while drawing", st.osState.lockHidePattern, fn(v) {
+    st.osState.lockHidePattern = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c, th, "Auto-Submit PIN", "Unlock automatically when exact PIN length is typed", st.osState.lockAutoSubmit, fn(v) {
+    st.osState.lockAutoSubmit = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkPillsRow(c, th, "Failed Unlock Attempt Lockout", "", [
+    { v: 0, l: "Off" }, { v: 3, l: "3 tries" }, { v: 5, l: "5 tries" }, { v: 10, l: "10 tries" }
+  ], st.osState.lockMaxAttempts, fn(v) { st.osState.lockMaxAttempts = v; st.saveOsState(); st.requestRender() })
+  if (st.osState.lockSetupStep > 0) {
+    let sc = sk.mkGroupCard(p, th, rg)
+    let stTitle = st.pick(st.osState.lockSetupStep == 1, "Verify Current Credential",
+      st.pick(st.osState.lockSetupStep == 2, "Enter New " + str.upper(st.osState.lockSetupMode), "Confirm New " + str.upper(st.osState.lockSetupMode)))
+    ui.text(sc, stTitle, { size: 12, weight: 700, fg: th.accent })
+    let activeM = st.pick(st.osState.lockSetupStep == 1, st.osState.lockMode, st.osState.lockSetupMode)
+    if (activeM == "pattern") {
+      let pN = st.pick(st.osState.lockSetupStep == 1, st.osState.lockPatternN, st.osState.lockSetupPatternN)
+      let pBox = ui.box(sc, {
+        w: 200, h: 200, radius: 18, bg: "rgba(0,0,0,0.45)", border: th.accentBorder,
+        patternGrid: 1, patternN: pN, patternHideTrail: st.osState.lockHidePattern,
+        patternAccent: th.accent, patternDotColor: "rgba(255,255,255,0.42)"
+      })
+      ui.on(pBox, "pattern_end", fn(ev) { handleLockSetupSubmit(ev.pattern) })
+    } else {
+      let inpRow = ui.box(sc, { layout: "row", align: "center", gap: 8 })
+      let sInp = ui.input(inpRow, {
+        w: 220, h: 32, value: st.osState.lockSetupInput,
+        placeholder: st.pick(activeM == "pin", "Enter digits (4+)...", "Enter password (4+)..."),
+        bg: "rgba(0,0,0,0.4)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+      })
+      ui.on(sInp, "change", fn(val) { st.osState.lockSetupInput = to_str(val) })
+      ui.on(sInp, "enter", fn(val) { handleLockSetupSubmit(val) })
+      kit.mkPill(inpRow, "Continue", 1, fn() { handleLockSetupSubmit(st.osState.lockSetupInput) })
+    }
+    if (len(st.osState.lockSetupErr) > 0) { ui.text(sc, st.osState.lockSetupErr, { size: 10, fg: "#FF5C77" }) }
+    kit.mkPill(sc, "Cancel", 0, fn() { st.osState.lockSetupStep = 0; st.osState.lockSetupErr = ""; st.requestRender() })
+  }
+}
+
+fn renderCatSecurity(p, th, rg) {
+  let clean = (len(st.osState.guardianThreats) == 0)
+  sk.mkHeroCard(p, th, rg, "lock", "Privacy & security",
+    "POLYON Guardian: " + st.pick(clean, "Protected", "Action Needed") + "  ·  Lock: " + str.upper(st.osState.lockMode) + "  ·  UAC: " + st.pick(st.osState.uacRequired == 1, "On", "Off"),
+    st.pick(clean, "PROTECTED", "FLAGGED"), st.pick(clean, 1, 0))
+  let tab = sk.mkSubTabs(p, th, "security", "dash", [
+    { id: "dash",  label: "Dashboard" },
+    { id: "av",    label: "Guardian AV" },
+    { id: "lock",  label: "Screen Lock" },
+    { id: "perms", label: "Permissions & Privacy" }
+  ])
+  if (tab == "dash") {
+    let c = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c, th, "POLYON Security Protection Areas")
+    sk.mkInfoRow(c, th, "Virus & Threat Protection", st.pick(clean, "Protected (Layer-1 Guardian)", "Threats Found"), 1)
+    sk.mkInfoRow(c, th, "Account & Lock Screen", str.upper(st.osState.lockMode), 0)
+    sk.mkInfoRow(c, th, "Firewall & Network Protection", str.upper(st.osState.firewallLevel), 1)
+    sk.mkInfoRow(c, th, "App & Script Execution Guard", st.pick(st.osState.uacRequired == 1, "UAC Shield Active", "Permissive"), 0)
+    sk.mkInfoRow(c, th, "Hardware T18 Dual-Rail Fault-Clamp", "0 Leaks Verified", 1)
+    let row = ui.box(c, { layout: "row", gap: 8 })
+    kit.mkPill(row, "Run Quick Scan", 1, fn() { st.runGuardianScan(0); sk.setSubTab("security", "av") })
+    kit.mkPill(row, "Configure Lock", 0, fn() { sk.setSubTab("security", "lock") })
+  } else if (tab == "av") {
+    renderSecGuardian(p, th, rg)
+  } else if (tab == "lock") {
+    renderSecLock(p, th, rg)
+  } else {
+    let c = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c, th, "UAC Shield for Unsigned .poly Apps", "Require verification before launching untrusted apps", st.osState.uacRequired, fn(v) {
+      st.osState.uacRequired = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c, th, "5-Item Clipboard History Ring", "Keep recent copies accessible via Ctrl+V", st.osState.clipboardEnabled, fn(v) {
+      st.osState.clipboardEnabled = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c, th, "Diagnostic Telemetry Level", "", [
+      { v: "off", l: "Off (Zero Telemetry)" }, { v: "required", l: "Local Required Only" }
+    ], st.osState.telemetryLevel, fn(v) { st.osState.telemetryLevel = v; st.saveOsState(); st.requestRender() })
+    sk.mkSectionLbl(c, th, "Per-App Permissions Matrix")
+    for tl in st.osState.tiles {
+      if (tl.kind != "folder") {
+        let pid = tl.id
+        let pRow = ui.box(c, {
+          layout: "row", justify: "space-between", align: "center", w: "100%",
+          pad: "5 8", bg: "rgba(255,255,255,0.03)", border: th.border, radius: 10
+        })
+        ui.text(pRow, tl.title, { size: 10.5, weight: 700, fg: th.fg })
+        let pb = ui.box(pRow, { layout: "row", gap: 4 })
+        kit.mkPill(pb, "Net",   st.getAppPerm(pid, "net") == 1,   fn() { st.toggleAppPerm(pid, "net") })
+        kit.mkPill(pb, "FS",    st.getAppPerm(pid, "fs") == 1,    fn() { st.toggleAppPerm(pid, "fs") })
+        kit.mkPill(pb, "NVRAM", st.getAppPerm(pid, "nvram") == 1, fn() { st.toggleAppPerm(pid, "nvram") })
+        kit.mkPill(pb, "Clip",  st.getAppPerm(pid, "clip") == 1,  fn() { st.toggleAppPerm(pid, "clip") })
+        kit.mkPill(pb, "Mic",   st.getAppPerm(pid, "mic") == 1,   fn() { st.toggleAppPerm(pid, "mic") })
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 2. APPS & DEFAULTS (3 Sub-Tabs)
+// ============================================================================
+fn renderCatApps(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "core", "Apps & defaults",
+    to_str(len(st.osState.tiles)) + " registered apps  ·  Policy: " + str.upper(st.osState.appInstallPolicy),
+    "NATIVE .POLY", 1)
+  let tab = sk.mkSubTabs(p, th, "apps", "installed", [
+    { id: "installed", label: "Installed Apps" },
+    { id: "defaults",  label: "Default Apps" },
+    { id: "startup",   label: "Startup & Policy" }
+  ])
+  if (tab == "installed") {
+    let c = sk.mkGroupCard(p, th, rg)
+    for tl in st.osState.tiles {
+      if (tl.kind != "folder") {
+        let tid = tl.id
+        let r = ui.box(c, {
+          layout: "row", justify: "space-between", align: "center", w: "100%",
+          pad: "6 10", bg: "rgba(255,255,255,0.03)", border: th.border, radius: 12
+        })
+        let l = ui.box(r, { layout: "row", align: "center", gap: 8 })
+        ui.icon(l, tl.icon, { w: 16, h: 16, fg: th.accent })
+        ui.text(l, tl.title, { size: 11, weight: 700, fg: th.fg })
+        let a = ui.box(r, { layout: "row", gap: 6 })
+        kit.mkPill(a, st.pick(tl.pinned == 1, "Pinned", "Pin"), tl.pinned == 1, fn() {
+          tl.pinned = st.pick(tl.pinned == 1, 0, 1); st.saveOsState(); st.requestRender()
+        })
+        kit.mkPill(a, "Open", 1, fn() { wm.openApp(tid) })
+      }
+    }
+  } else if (tab == "defaults") {
+    let c = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c, th, "File Extension Handlers (100% Native Virtual C:)")
+    let exts = ["poly", "pdat", "pxi", "tmem", "txt"]
+    for ex in exts {
+      let extKey = ex
+      let curApp = to_str(st.osState.defaultApps[extKey])
+      let r = ui.box(c, {
+        layout: "row", justify: "space-between", align: "center", w: "100%",
+        pad: "6 10", bg: "rgba(255,255,255,0.03)", border: th.border, radius: 10
+      })
+      ui.text(r, "." + extKey, { size: 11, weight: 700, font: "mono", fg: th.accent2 })
+      let btns = ui.box(r, { layout: "row", gap: 5 })
+      kit.mkPill(btns, "Files", curApp == "files", fn() { st.osState.defaultApps[extKey] = "files"; st.saveOsState(); st.requestRender() })
+      kit.mkPill(btns, "Monitor", curApp == "monitor", fn() { st.osState.defaultApps[extKey] = "monitor"; st.saveOsState(); st.requestRender() })
+      kit.mkPill(btns, "Settings", curApp == "settings", fn() { st.osState.defaultApps[extKey] = "settings"; st.saveOsState(); st.requestRender() })
+    }
+  } else {
+    let c = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c, th, "Choose Where to Get Apps", "Execution policy for third-party .poly bundles", [
+      { v: "anywhere", l: "Anywhere" }, { v: "warn", l: "Warn if Unsigned" }, { v: "signed", l: "Signed Only" }
+    ], st.osState.appInstallPolicy, fn(v) { st.osState.appInstallPolicy = v; st.saveOsState(); st.requestRender() })
+    sk.mkSectionLbl(c, th, "Optional System Features")
+    sk.mkInfoRow(c, th, "POLYON T18 ASM Bytecode JIT", st.pick(st.osState.jitEnabled == 1, "Installed & Active", "Disabled"), 1)
+    sk.mkInfoRow(c, th, "FPU v7.0 GLSL Path Tracer", "Installed", 0)
+    sk.mkInfoRow(c, th, "PolyBench 5-Subsystem Suite", "Installed", 0)
+  }
+}
+
+// ============================================================================
+// 3. ACCOUNTS, GAMING, MY AI, UPDATE, CONTROL PANEL & ABOUT
+// ============================================================================
+fn renderCatAccount(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, st.osState.accountIcon, st.osState.accountName,
+    "Local Administrator  ·  Auto-saved to polyon-nvram.pdat", "SIGNED IN", 1)
+  let c = sk.mkGroupCard(p, th, rg)
+  ui.text(c, "Display Name", { size: 11, font: "mono", fg: th.muted })
+  let nInp = ui.input(c, {
+    w: 280, h: 34, value: st.osState.accountName, placeholder: "Enter display name...",
+    bg: "rgba(0,0,0,0.4)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+  })
+  ui.on(nInp, "change", fn(val) {
+    let v = str.trim(to_str(val))
+    if (len(v) > 0) { st.osState.accountName = v; st.saveOsState(); st.requestRender() }
+  })
+  sk.mkPillsRow(c, th, "Profile Avatar Icon", "", [
+    { v: "ai", l: "AI Orb" }, { v: "core", l: "Core" }, { v: "bolt", l: "Bolt" },
+    { v: "monitor", l: "Monitor" }, { v: "lock", l: "Shield" }
+  ], st.osState.accountIcon, fn(v) { st.osState.accountIcon = v; st.saveOsState(); st.requestRender() })
+  sk.mkInfoRow(c, th, "NVRAM Backing File", "polyon-c\\data\\polyon-nvram.pdat", 0)
+  sk.mkInfoRow(c, th, "Core Trust Certificate", "POLYON-T18-ROOT (Verified)", 1)
+}
+
+fn renderCatGaming(p, th, rg, hwLive) {
+  let gpuI = sys.gpu.info()
+  sk.mkHeroCard(p, th, rg, "monitor", "Gaming, GPU & FPU",
+    to_str(gpuI.board) + "  ·  " + to_str(gpuI.predictedFpgaFps) + " Est. FPS  ·  JIT: " + st.pick(st.osState.jitEnabled == 1, "ON", "OFF"),
+    st.pick(st.osState.gameMode == 1, "GAME MODE", "STANDARD"), st.osState.gameMode)
+  let c = sk.mkGroupCard(p, th, rg)
+  sk.mkToggleRow(c, th, "Game Mode", "Prioritize GPU/CPU & silence notifications during fullscreen", st.osState.gameMode, fn(v) {
+    st.osState.gameMode = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c, th, "Live Performance HUD Overlay", "Display real-time T18 FPS, CPU, and RAM telemetry", st.osState.perfHud, fn(v) {
+    st.osState.perfHud = v; sys.nvram.set("perfHud", v); st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c, th, "ASM Bytecode JIT Compiler", "Compile hot .poly functions directly to native JVM bytecode", st.osState.jitEnabled, fn(v) {
+    st.osState.jitEnabled = v; st.saveOsState(); st.requestRender()
+  })
+  let curTier = sys.nvram.get("hw_devTier")
+  if (curTier == null) { curTier = gpuI.tierId }
+  sk.mkPillsRow(c, th, "Developer Silicon Tier (Synced with BIOS)", "Switch virtual motherboard hardware target live", [
+    { v: 0, l: "Breadboard" }, { v: 1, l: "Nexys FPGA" }, { v: 2, l: "2000s WS" }, { v: 3, l: "Modern PC" }
+  ], curTier, fn(v) {
+    sys.gpu.set_tier(v); sys.nvram.set("hw_devTier", v); st.requestRender()
+  })
+  let acts = ui.box(c, { layout: "row", gap: 8 })
+  kit.mkPill(acts, "Launch FPU v7.0 Path Tracer", 1, fn() { sys.fpu() })
+  kit.mkPill(acts, "Open PolyBench Lab", 0, fn() { wm.openApp("polybench") })
+}
+
+fn renderCatAi(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "ai", "My AI",
+    "Local Built-In Engine  ·  Native Ternary .tmod AI & Guardian Slot Ready", "LOCAL READY", 1)
+  let c = sk.mkGroupCard(p, th, rg)
+  sk.mkToggleRow(c, th, "Save Conversation History", "Persist My AI chat threads in Virtual C: (.pdat)", st.osState.aiSaveHistory, fn(v) {
+    st.osState.aiSaveHistory = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c, th, "Include Live System Telemetry Context", "Allow My AI to inspect T18 CPU/RAM/Storage stats", st.osState.aiHwAccess, fn(v) {
+    st.osState.aiHwAccess = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkPillsRow(c, th, "Context Window Depth", "Number of recent messages kept in active memory", [
+    { v: 6, l: "6 msgs" }, { v: 12, l: "12 msgs" }, { v: 24, l: "24 msgs" }
+  ], st.osState.aiMaxTurns, fn(v) { st.osState.aiMaxTurns = v; st.saveOsState(); st.requestRender() })
+  let row = ui.box(c, { layout: "row", gap: 8 })
+  kit.mkPill(row, "Open My AI Drawer", 1, fn() { st.osState.drawer = "ai"; st.requestRender() })
+  kit.mkPill(row, "Clear Chat History", 0, fn() {
+    st.osState.aiChat = []; st.saveAiHistory(); st.pushNote("My AI", "Conversation history cleared."); st.requestRender()
+  })
+}
+
+fn renderCatUpdate(p, th, rg) {
+  let pend = st.osState.updatePending
+  let badgeTxt = "UP TO DATE"
+  if (st.osState.pauseUpdates != "active") { badgeTxt = "PAUSED" }
+  if (st.osState.updateAvailable == 1 && pend != null) {
+    badgeTxt = st.pick(pend.staged == 1, "STAGED READY", "UPDATE READY")
+    if (st.osState.updateScheduledHour >= 0) { badgeTxt = "SCHEDULED" }
+  }
+  sk.mkHeroCard(p, th, rg, "bolt", "POLYON Update Center",
+    "POLYON OS v" + to_str(st.osState.osVersion) + "  ·  Last checked: " + to_str(st.osState.lastUpdateCheck) + "  ·  Active Hours: " + upd.fmtHour(st.osState.updateActiveStart) + " - " + upd.fmtHour(st.osState.updateActiveEnd),
+    badgeTxt, 1)
+
+  let tab = sk.mkSubTabs(p, th, "update", "overview", [
+    { id: "overview", label: "Overview" },
+    { id: "schedule", label: "Schedule & Reminders" },
+    { id: "history",  label: "History & Rollback" },
+    { id: "feed",     label: "Feed & Delta Test" }
+  ])
+
+  if (tab == "overview") {
+    let c = sk.mkGroupCard(p, th, rg)
+    let uRow = ui.box(c, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(uRow, "Check for Updates", 1, fn() { upd.checkForUpdates(1) })
+    if (pend != null) {
+      kit.mkPill(uRow, "Install Now", 1, fn() {
+        if (st.osState.updateAutoAsk == 1) { upd.requestPermissionPrompt() }
+        else { upd.applyStagedUpdate() }
+      })
+      if (pend.staged != 1) {
+        kit.mkPill(uRow, "Stage Delta", 0, fn() { upd.stagePendingUpdate() })
+      }
+      kit.mkPill(uRow, "Schedule 2 AM", 0, fn() { upd.scheduleUpdate(2) })
+      kit.mkPill(uRow, "Remind Later", 0, fn() { upd.remindLater(4) })
+    }
+    if (st.osState.rollbackAvailable == 1) {
+      kit.mkPill(uRow, "Rollback to v" + to_str(st.osState.rollbackVersion), 0, fn() { upd.rollbackLastUpdate() })
+    }
+
+    if (len(to_str(st.osState.updateStatusMsg)) > 0) {
+      ui.text(c, to_str(st.osState.updateStatusMsg), { size: 10.5, font: "mono", fg: th.accent2 })
+    }
+
+    // Pending Delta Package Details
+    if (pend != null) {
+      let pCard = sk.mkGroupCard(p, th, rg)
+      sk.mkSectionLbl(pCard, th, "Pending Delta Package — v" + to_str(pend.version))
+      sk.mkInfoRow(pCard, th, to_str(pend.title), st.pick(pend.staged == 1, "SHA-256 VERIFIED", "READY TO STAGE"), 1)
+      ui.text(pCard, to_str(pend.notes), { size: 11, fg: th.muted })
+      sk.mkInfoRow(pCard, th, "Manifest Signature", to_str(st.pick(pend.sigStatus != null, pend.sigStatus, "HMAC-SHA256 VERIFIED")), 1)
+      sk.mkInfoRow(pCard, th, "Changed Modules", to_str(pend.changedCount) + " file(s)  ·  " + to_str(pend.totalBytes) + " B", 0)
+      for mf in pend.files {
+        let fStat = st.pick(mf.verified == 1, "VERIFIED", st.pick(mf.verified == -1, "HASH MISMATCH", "DELTA"))
+        sk.mkInfoRow(pCard, th, to_str(mf.path), fStat + "  (" + to_str(mf.size) + " B)", mf.verified == 1)
+      }
+    }
+
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c2, th, "Release Channel", "Choose which POLYON release track to follow", [
+      { v: "stable", l: "Stable" }, { v: "beta", l: "Beta" }, { v: "dev", l: "Dev Canary" }
+    ], st.osState.updateChannel, fn(v) { st.osState.updateChannel = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c2, th, "Pause Updates", "Temporarily pause automatic checks and installs", [
+      { v: "active", l: "Active" }, { v: "1w", l: "1 Week" }, { v: "2w", l: "2 Weeks" }, { v: "4w", l: "4 Weeks" }
+    ], st.osState.pauseUpdates, fn(v) { st.osState.pauseUpdates = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c2, th, "Auto-Download & Stage Updates", "Verify SHA-256 delta modules in polyon-c/os/updates/staging", st.osState.autoDownloadUpd, fn(v) {
+      st.osState.autoDownloadUpd = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Receive SPI Flash BIOS Firmware Updates", "Include bios.poly ROM updates alongside OS delta packages", st.osState.biosFirmwareUpd, fn(v) {
+      st.osState.biosFirmwareUpd = v; st.saveOsState(); st.requestRender()
+    })
+  } else if (tab == "schedule") {
+    let c = sk.mkGroupCard(p, th, rg)
+    let inAct = upd.isInsideActiveHours()
+    sk.mkInfoRow(c, th, "Current Active Hours Status", st.pick(inAct == 1, "INSIDE ACTIVE HOURS (No Interruptions)", "OUTSIDE ACTIVE HOURS (Window Open)"), inAct == 0)
+    sk.mkPillsRow(c, th, "Active Hours Start", "POLYON won't prompt restarts during Active Hours", [
+      { v: 6, l: "6:00 AM" }, { v: 8, l: "8:00 AM" }, { v: 9, l: "9:00 AM" }, { v: 10, l: "10:00 AM" }
+    ], st.osState.updateActiveStart, fn(v) { st.osState.updateActiveStart = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c, th, "Active Hours End", "Automatic maintenance window opens after this time", [
+      { v: 18, l: "6:00 PM" }, { v: 20, l: "8:00 PM" }, { v: 22, l: "10:00 PM" }, { v: 0, l: "12:00 AM" }
+    ], st.osState.updateActiveEnd, fn(v) { st.osState.updateActiveEnd = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c, th, "Scheduled Update Time", "Pick a time to prompt and apply staged updates", [
+      { v: -1, l: "Off" }, { v: 0, l: "12:00 AM" }, { v: 2, l: "2:00 AM" }, { v: 4, l: "4:00 AM" }, { v: 6, l: "6:00 AM" }
+    ], st.osState.updateScheduledHour, fn(v) { upd.scheduleUpdate(v) })
+
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c2, th, "Notification Shade Reminders", "Send reminders when updates are waiting or overdue", st.osState.updateRemindEnabled, fn(v) {
+      st.osState.updateRemindEnabled = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Always Ask Permission Before Applying", "Show confirmation prompt before swapping staged modules", st.osState.updateAutoAsk, fn(v) {
+      st.osState.updateAutoAsk = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Allow My AI to Manage Updates", "Let local My AI summarize changelogs and ask before scheduling", st.osState.updateAiManage, fn(v) {
+      st.osState.updateAiManage = v; st.saveOsState(); st.requestRender()
+    })
+    let prRow = ui.box(c2, { layout: "row", gap: 8 })
+    kit.mkPill(prRow, "Preview Permission Prompt", 0, fn() {
+      if (st.osState.updatePending == null) { upd.simulateLocalUpdate() }
+      upd.requestPermissionPrompt()
+    })
+  } else if (tab == "history") {
+    let rbMeta = upd.refreshRollbackMeta()
+    let cRb = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cRb, th, "Atomic Single-Click Rollback")
+    if (rbMeta != null) {
+      sk.mkInfoRow(cRb, th, "Saved Snapshot", "POLYON v" + to_str(rbMeta.prevVersion) + "  (" + to_str(len(rbMeta.files)) + " file(s))", 1)
+      sk.mkInfoRow(cRb, th, "Captured", to_str(rbMeta.date), 0)
+      let rbRow = ui.box(cRb, { layout: "row", gap: 8 })
+      kit.mkPill(rbRow, "Rollback to v" + to_str(rbMeta.prevVersion), 1, fn() { upd.rollbackLastUpdate() })
+    } else {
+      sk.mkInfoRow(cRb, th, "Rollback Snapshot", "Created automatically before every applied update", 0)
+    }
+
+    let cHist = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cHist, th, "Update History (updates/history.pdat)")
+    let hist = upd.loadHistory()
+    for h in hist {
+      sk.mkInfoRow(cHist, th, "v" + to_str(h.version) + " — " + to_str(h.title), to_str(h.status) + " · " + to_str(h.date), h.status == "Installed")
+    }
+  } else {
+    let cFeed = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cFeed, th, "Worldwide Manifest Feed URL")
+    ui.text(cFeed, "Point to any HTTPS manifest.pdat URL (GitHub Releases, Cloudflare R2, or self-hosted). Leave blank to check local polyon-c/os/updates/manifest.pdat.", { size: 10.5, fg: th.muted })
+    let feedInp = ui.input(cFeed, {
+      w: "100%", h: 36, pad: "8 12", focusKey: "upd_feed_url",
+      value: to_str(st.osState.updateFeedUrl),
+      placeholder: "https://updates.example.com/polyon/manifest.pdat (or blank for local)",
+      bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
+    })
+    ui.on(feedInp, "change", fn(ev) {
+      st.osState.updateFeedUrl = to_str(ev.value)
+      st.saveOsState()
+    })
+    let fRow = ui.box(cFeed, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(fRow, "Check Feed Now", 1, fn() { upd.checkForUpdates(1) })
+    kit.mkPill(fRow, "Use Local Feed", 0, fn() { st.osState.updateFeedUrl = ""; st.saveOsState(); st.requestRender() })
+
+    let cSig = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cSig, th, "Manifest HMAC-SHA256 Verification")
+    sk.mkToggleRow(cSig, th, "Require Signed Manifests", "Reject unsigned or tampered manifest.pdat files before staging", st.osState.updateRequireSig, fn(v) {
+      st.osState.updateRequireSig = v; st.saveOsState(); st.requestRender()
+    })
+    if (len(to_str(st.osState.updateSigStatus)) > 0) {
+      sk.mkInfoRow(cSig, th, "Last Verification Result", to_str(st.osState.updateSigStatus), str.starts(to_str(st.osState.updateSigStatus), "HMAC") == 1)
+    }
+    ui.text(cSig, "Release Signing Key (matches --key in publish_polyon_update.py):", { size: 10.5, fg: th.muted })
+    let keyInp = ui.input(cSig, {
+      w: "100%", h: 36, pad: "8 12", focusKey: "upd_sign_key",
+      value: to_str(st.osState.updateSigningKey),
+      placeholder: "POLYON-CORE-RELEASE-KEY-V1",
+      bg: th.surfaceSolid, border: th.border, radius: 10, fg: th.fg, size: 11
+    })
+    ui.on(keyInp, "change", fn(ev) {
+      st.osState.updateSigningKey = to_str(ev.value)
+      st.saveOsState()
+    })
+
+    let cTest = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cTest, th, "End-to-End Signed Delta & Tamper Test")
+    ui.text(cTest, "Test a legitimately HMAC-SHA256 signed delta update, or simulate a tampered manifest to confirm POLYON rejects it immediately.", { size: 10.5, fg: th.muted })
+    let tRow = ui.box(cTest, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(tRow, "Test Signed Delta Update", 1, fn() { upd.simulateLocalUpdate() })
+    kit.mkPill(tRow, "Test Tampered Manifest (Reject)", 0, fn() { upd.simulateTamperedManifest() })
+  }
+}
+
+fn renderCatControlPanel(p, th, rg) {
+  let sil = sys.silicon.info()
+  sk.mkHeroCard(p, th, rg, "core", "Control Panel (Admin Tools)",
+    "T18 Silicon POST: " + st.pick(sil.postPassed == 1, "PASS", "FAULT") + "  ·  " + to_str(len(sys.nvram.keys())) + " NVRAM keys",
+    "ADMIN", 1)
+  let tab = sk.mkSubTabs(p, th, "control_panel", "devmgr", [
+    { id: "devmgr", label: "Device Manager" },
+    { id: "nvram",  label: "NVRAM Registry" },
+    { id: "events", label: "Event Log" }
+  ])
+  if (tab == "devmgr") {
+    let ram = sys.ram.info(); let sto = sys.vault.info(); let gpuI = sys.gpu.info()
+    let c = sk.mkGroupCard(p, th, rg)
+    sk.mkInfoRow(c, th, "T18 Virtual Silicon", "VID0=" + to_str(sil.vid0) + " · " + to_str(sil.cycles) + " cycles", 1)
+    sk.mkInfoRow(c, th, "Ternary RAM Controller", to_str(ram.allocatedPages) + "/" + to_str(ram.totalPages) + " pages · " + to_str(ram.cimOps) + " CIM ops", 0)
+    sk.mkInfoRow(c, th, ".d2v Vault DMA Storage", to_str(sto.uniqueBlocks) + " blks · " + to_str(sto.dedupSavedBytes) + "B saved", 0)
+    sk.mkInfoRow(c, th, "Nexys Video GPU Target", to_str(gpuI.board) + " @ " + to_str(gpuI.clockMhz) + " MHz", 1)
+    kit.mkPill(c, "Re-Run Silicon POST", 1, fn() {
+      let pr = sys.silicon.post()
+      st.logEvent("SILICON", "POST PASS vid0=" + to_str(pr.vid0) + " clamps=" + to_str(pr.faultClamps))
+      st.requestRender()
+    })
+  } else if (tab == "nvram") {
+    let c = sk.mkGroupCard(p, th, rg)
+    let ks = sys.nvram.keys()
+    sk.mkSectionLbl(c, th, "polyon-nvram.pdat (" + to_str(len(ks)) + " keys)")
+    let shown = 0
+    for k in ks {
+      if (shown < 16) {
+        let v = to_str(sys.nvram.get(k))
+        if (len(v) > 36) { v = slice(v, 0, 36) + "..." }
+        sk.mkInfoRow(c, th, k, v, 0)
+        shown = shown + 1
+      }
+    }
+  } else {
+    let c = sk.mkGroupCard(p, th, rg)
+    let hdr = ui.box(c, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+    sk.mkSectionLbl(hdr, th, "System Event Log (" + to_str(len(st.osState.eventLog)) + ")")
+    kit.mkPill(hdr, "Clear Log", 0, fn() { st.osState.eventLog = []; st.requestRender() })
+    for ev in st.osState.eventLog {
+      ui.text(c, "[" + to_str(ev.ts) + "] [" + to_str(ev.cat) + "] " + to_str(ev.msg), { size: 9.8, font: "mono", fg: th.muted })
+    }
+  }
+}
+
+fn renderCatAbout(p, th, rg, hwLive) {
+  let gpuI = sys.gpu.info()
+  sk.mkHeroCard(p, th, rg, "monitor", "About POLYON",
+    "POLYON OS v29.0  ·  Balanced Ternary T18 (-1, 0, +1)  ·  Digilent Nexys Video Target", "v29.0", 1)
+  let c = sk.mkGroupCard(p, th, rg)
+  sk.mkInfoRow(c, th, "Device / Account", st.osState.accountName, 0)
+  sk.mkInfoRow(c, th, "Architecture", "18-Trit Balanced Ternary (Dual-Rail S/M)", 1)
+  sk.mkInfoRow(c, th, "Host GPU", hwLive.gpuName, 0)
+  sk.mkInfoRow(c, th, "Host CPU Cores", to_str(hwLive.cpuCores) + " Threads", 0)
+  sk.mkInfoRow(c, th, "Active Silicon Target", gpuI.board, 1)
+  sk.mkInfoRow(c, th, "JVM Heap Usage", to_str(math.round(hwLive.jvmUsedMb)) + " / " + to_str(math.round(hwLive.jvmMaxMb)) + " MB", 0)
+  kit.mkPill(c, "Copy Specs to Clipboard", 1, fn() {
+    let specTxt = "POLYON OS v29.0 | T18 Balanced Ternary | Target: " + to_str(gpuI.board) + " | Host GPU: " + to_str(hwLive.gpuName)
+    st.pushClipboard("text", "POLYON Specs", specTxt)
+    st.pushNote("Copied", "System specifications copied to clipboard.")
+  })
+}

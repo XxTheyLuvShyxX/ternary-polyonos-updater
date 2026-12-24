@@ -1,0 +1,265 @@
+//@POLYON_OS_KERNEL
+//@NAME: POLYON OS Bootloader
+//@AUTHOR: POLYON Core
+//@DESC: Modular POLYON balanced-ternary OS bootloader (mounts system/* & system_apps/*)
+
+import "system/themes.poly" as thm
+import "system/state.poly" as st
+import "system/wm.poly" as wm
+import "system/updater.poly" as upd
+import "system/shell_top.poly" as topShell
+import "system/shell_dock.poly" as dockShell
+import "system/shell_overlays.poly" as overlays
+
+fn renderDesktop() {
+  let th = st.getTheme()
+  let scr = ui.screen()
+  let sw = scr.w
+  let sh = scr.h
+  let rad = st.osState.winRadius
+  let flt = st.osState.floatDepth
+  let rg = st.glowProp(th)
+
+  ui.clear(ui.root)
+
+  // 1. Desktop canvas + optional mouse-parallax OpenGL 3.3 shader wallpaper
+  let safeModeOn = (sys.nvram.get("bios_safe_mode") == 1)
+  let hasLiveWp = (!safeModeOn && st.osState.wallpaperMode == "shader" && st.osState.wallpaperShader != "off" && thm.WALLPAPER_SHADERS[st.osState.wallpaperShader] != null)
+  let desktopRoot = ui.box(ui.root, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    bg: st.pick(hasLiveWp, "rgba(0,0,0,0)", th.desktopBg), overflow: "hidden",
+    desktopCanvas: 1, gridContainer: 1, noHoverBorder: 1,
+    gridX0: 24, gridY0: 26, gridStepX: 110, gridStepY: 118,
+    gridCellW: 94, gridCellH: 102, gridMarginRight: 140, gridMarginBottom: 80,
+    gridMaxSpanCols: 3, gridMaxSpanRows: 3, gridMaxCells: 6,
+    gridMergeRadius: 26, gridMergeLabel: "FOLDER", gridMaxLabel: "MAX",
+    gridAccent: th.accent, gridBorder: th.accentBorder, gridGlow: th.glow,
+    gridDotColor: "rgba(255,255,255,0.22)",
+    marqueeSelect: st.osState.marqueeEnabled, marqueeColor: th.accentSoft, marqueeBorder: th.accentBorder
+  })
+  ui.on(desktopRoot, "marquee_end", fn(ev) {
+    let raw = to_str(ev.keys)
+    if (len(raw) == 0) {
+      st.osState.selectedTiles = []
+    } else {
+      st.osState.selectedTiles = str.split(raw, ",")
+    }
+    st.requestRender()
+  })
+  if (hasLiveWp) {
+    gpu.shader(desktopRoot, thm.WALLPAPER_SHADERS[st.osState.wallpaperShader], {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+      layer: "bg", pointerEvents: "none", z: 0,
+      uniforms: { uSpeed: st.shaderSpeedMult() }
+    })
+  } else if (!safeModeOn && st.osState.wallpaperMode == "image" && len(str.trim(to_str(st.osState.wallpaperImagePath))) > 0) {
+    ui.image(desktopRoot, str.trim(to_str(st.osState.wallpaperImagePath)), {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none", z: 0
+    })
+  }
+  if (st.osState.hudGrid == 1) {
+    ui.box(desktopRoot, {
+      pos: "fixed", x: 12, y: 12, w: sw - 24, h: sh - 24,
+      bg: "rgba(0,0,0,0)", border: "rgba(255,255,255,0.035)", radius: 22, pointerEvents: "none"
+    })
+  }
+
+  ui.on(desktopRoot, "click", fn() {
+    let dirty = 0
+    if (st.osState.ctxMenu != null) { st.osState.ctxMenu = null; dirty = 1 }
+    if (st.osState.resizingTileId != "") { st.osState.resizingTileId = ""; dirty = 1 }
+    if (len(st.osState.selectedTiles) > 0) { st.osState.selectedTiles = []; dirty = 1 }
+    if (st.osState.drawerCtxApp != null) { st.osState.drawerCtxApp = null; dirty = 1 }
+    if (st.osState.drawer != "none") { st.osState.drawer = "none"; st.osState.switcherMenuWinId = 0; dirty = 1 }
+    if (st.osState.snapBarActiveWin != 0) { st.osState.snapBarActiveWin = 0; dirty = 1 }
+    if (st.osState.snapAssist != null) { st.osState.snapAssist = null; dirty = 1 }
+    if (st.osState.dockMode == "autohide" && st.osState.dockExpanded == 1) { st.osState.dockExpanded = 0; dirty = 1 }
+    if (dirty == 1) { renderDesktop() }
+  })
+  ui.on(desktopRoot, "contextmenu", fn(ev) {
+    st.osState.drawer = "none"
+    st.osState.switcherMenuWinId = 0
+    st.osState.snapBarActiveWin = 0
+    st.osState.ctxMenu = { kind: "desktop", tileId: "", x: ev.x, y: ev.y, showOptions: 0 }
+    renderDesktop()
+  })
+
+  // 2. If locked, render ONLY the opaque phone-style Lock Screen (zero icon bleed-through, full 60 FPS)
+  if (st.osState.locked == 1) {
+    overlays.renderLockScreenOverlay(desktopRoot, th, sw, sh, rg, hasLiveWp)
+    return
+  }
+
+  // 2b. If App Drawer is open, render ONLY the frameless POLYON App Drawer (zero desktop icon bleed-through)
+  if (st.osState.drawer == "files") {
+    overlays.renderFilesDrawerOverlay(desktopRoot, th, sw, sh, rg)
+    return
+  }
+
+  // 3. Mount modular OS shell layers
+  overlays.renderHomeTiles(desktopRoot, th, sw, sh, rad, flt, rg)
+  overlays.renderFloatingWindows(desktopRoot, th, sw, sh, rad, flt, rg)
+  topShell.renderTopTriggers(desktopRoot, th, sw, sh, rg)
+  overlays.renderContextMenu(desktopRoot, th, sw, sh, rg)
+  topShell.renderControlCenter(desktopRoot, th, sw, sh, rad, rg)
+  topShell.renderNotificationShade(desktopRoot, th, sw, sh, rg)
+  topShell.renderMyAiPanel(desktopRoot, th, sw, sh, rg)
+  dockShell.renderAppSwitcher(desktopRoot, th, sw, sh, rg)
+  dockShell.renderPowerPopup(desktopRoot, th, sw, sh, rg)
+  dockShell.renderDockAndSwipe(desktopRoot, th, sw, sh, flt, rg)
+  overlays.renderFilesDrawerOverlay(desktopRoot, th, sw, sh, rg)
+  overlays.renderGlassFolderOverlay(desktopRoot, th, sw, sh, rg)
+  overlays.renderClipPickerOverlay(desktopRoot, th, sw, sh, rg)
+  overlays.renderQuickSnipOverlay(desktopRoot, th, sw, sh, rg)
+  overlays.renderHomePageDots(desktopRoot, th, sw, sh, rg)
+  overlays.renderToastBanner(desktopRoot, th, sw, sh, rg)
+  overlays.renderUacShieldOverlay(desktopRoot, th, sw, sh, rg)
+  overlays.renderUpdatePromptOverlay(desktopRoot, th, sw, sh, rg)
+
+  // Live Performance HUD Overlay (when enabled in Gaming & GPU Settings)
+  if (st.osState.perfHud == 1) {
+    let hLive = hw.info()
+    let sLive = sys.silicon.info()
+    let rLive = sys.ram.info()
+    let dLive = sys.vault.info()
+    let gLive = sys.gpu.info()
+    let hud = ui.box(desktopRoot, {
+      pos: "fixed", x: 14, y: sh - 38, pad: "5 11", layout: "row", align: "center", gap: 10,
+      bg: "rgba(8,10,14,0.82)", border: th.accentBorder, radius: 12, pointerEvents: "none", z: 230
+    })
+    ui.text(hud, "T18 " + st.osState.perfMode + st.pick(st.osState.gameMode == 1, " [GAME]", ""), { size: 9.5, weight: 700, font: "mono", fg: th.accent })
+    ui.text(hud, "CYC " + to_str(sLive.cycles), { size: 9.5, font: "mono", fg: th.fg })
+    ui.text(hud, "FLT " + to_str(sLive.faultClamps), { size: 9.5, font: "mono", fg: th.fg })
+    ui.text(hud, "PG " + to_str(rLive.allocatedPages) + "/" + to_str(rLive.totalPages), { size: 9.5, font: "mono", fg: th.fg })
+    ui.text(hud, "IO " + to_str(dLive.dmaReads + dLive.dmaWrites), { size: 9.5, font: "mono", fg: th.fg })
+    ui.text(hud, to_str(gLive.shortTag) + " " + to_str(gLive.predictedFpgaFps) + "FPS (BIN " + to_str(gLive.binaryEstFps) + ")" + st.pick(gLive.enforceCap == 1 && gLive.tierId < 3, "[CAP]", ""), { size: 9.5, weight: 700, font: "mono", fg: th.accent })
+    ui.text(hud, "RAM " + to_str(math.round(hLive.jvmUsedMb)) + "MB", { size: 9.5, font: "mono", fg: th.fg })
+    ui.text(hud, st.pick(st.osState.frameCap == 0, "FPS UNLOCKED", "CAP " + to_str(st.osState.frameCap) + "Hz"), { size: 9.5, font: "mono", fg: th.muted })
+  }
+
+  // Live Hardware Brightness Dimmer Overlay (non-blocking pointerEvents: "none")
+  if (st.osState.brightness < 100) {
+    let dimA = math.min(0.72, math.max(0, (100 - st.osState.brightness) * 0.0085))
+    ui.box(desktopRoot, {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+      bg: "rgba(0,0,0," + to_str(dimA) + ")", pointerEvents: "none", noHoverBorder: 1, z: 244
+    })
+  }
+
+  // Live Night Light Warm Blue-Light Filter Overlay
+  if (st.osState.nightLight == 1) {
+    let wA = math.min(0.32, math.max(0.04, st.osState.nightWarmth * 0.0038))
+    ui.box(desktopRoot, {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+      bg: "rgba(255,140,42," + to_str(wA) + ")", pointerEvents: "none", noHoverBorder: 1, z: 245
+    })
+  }
+}
+
+st.kernel.render = renderDesktop
+
+// Global OS kernel event hooks
+ui.on(ui.root, "resize", fn(ev) {
+  for w in st.osState.windows {
+    if (w.maximized == 1) {
+      w.x = 0; w.y = 0; w.w = ev.w; w.h = ev.h
+    }
+  }
+  renderDesktop()
+})
+ui.on(ui.root, "escape", fn() {
+  st.osState.ctxMenu = null
+  st.osState.resizingTileId = ""
+  st.osState.drawer = "none"
+  st.osState.switcherMenuWinId = 0
+  st.osState.snapBarActiveWin = 0
+  st.osState.snapAssist = null
+  st.osState.toast = null
+  st.osState.clipPicker = null
+  st.osState.openFolderId = ""
+  st.osState.snipMode = 0
+  st.osState.uacPrompt = null
+  st.osState.updatePrompt = null
+  if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+  renderDesktop()
+})
+ui.on(ui.root, "hotkey", fn(name) {
+  st.osState.ctxMenu = null
+  if (name == "f3") {
+    st.osState.drawer = st.pick(st.osState.drawer == "switcher", "none", "switcher")
+    st.osState.switcherMenuWinId = 0
+    renderDesktop()
+  } else if (name == "ctrl_c") {
+    st.triggerCopyAction()
+  } else if (name == "ctrl_v") {
+    if (st.osState.clipboardEnabled == 1) {
+      let cur = ui.cursor()
+      st.osState.clipPicker = { x: math.round(cur.x), y: math.round(cur.y) }
+      renderDesktop()
+    }
+  } else if (name == "prtsc") {
+    st.osState.drawer = "none"
+    st.osState.snipMode = st.pick(st.osState.snipMode == 0, 1, 0)
+    renderDesktop()
+  } else if (name == "ctrl_l") {
+    st.osState.drawer = "none"
+    st.osState.locked = 1
+    st.osState.lockPinEntry = ""
+    renderDesktop()
+  } else if (st.osState.clipPicker != null) {
+    if (name == "num_1") { st.pasteClipboardSlot(0) }
+    if (name == "num_2") { st.pasteClipboardSlot(1) }
+    if (name == "num_3") { st.pasteClipboardSlot(2) }
+    if (name == "num_4") { st.pasteClipboardSlot(3) }
+    if (name == "num_5") { st.pasteClipboardSlot(4) }
+  }
+})
+
+// Boot sequence: load NVRAM -> optional temp clean -> discover apps -> startup apps -> paint desktop
+st.loadOsState()
+if (st.osState.autoCleanTemp == 1) { sys.clear_temp() }
+let bootStg = sys.storage()
+if (bootStg != null && bootStg.capBytes > 0) {
+  let usedPct = math.round((bootStg.usedBytes / bootStg.capBytes) * 100)
+  if (st.osState.storageWarnPct > 0 && usedPct >= st.osState.storageWarnPct) {
+    st.pushNote("Storage Warning", "Virtual C: is at " + to_str(usedPct) + "% capacity (" + to_str(bootStg.usedLabel) + ").")
+  }
+}
+wm.discoverApps()
+upd.bootInit()
+if (st.osState.startupApps != null && len(st.osState.startupApps) > 0) {
+  for saId in st.osState.startupApps {
+    wm.openApp(saId)
+  }
+}
+ui.timer(1000, fn() {
+  let dirtyTick = 0
+  if (st.osState.lockoutSecs > 0) {
+    st.osState.lockoutSecs = st.osState.lockoutSecs - 1
+    dirtyTick = 1
+  }
+  let cur = ui.cursor()
+  if (cur != null) {
+    if (cur.x != st.osState.lastCursorX || cur.y != st.osState.lastCursorY) {
+      st.osState.lastCursorX = cur.x
+      st.osState.lastCursorY = cur.y
+      st.osState.idleSecs = 0
+    } else if (st.osState.locked == 0 && st.osState.autoLockMins > 0) {
+      st.osState.idleSecs = st.osState.idleSecs + 1
+      if (st.osState.idleSecs >= st.osState.autoLockMins * 60) {
+        st.osState.idleSecs = 0
+        st.osState.drawer = "none"
+        st.osState.locked = 1
+        st.osState.lockPinEntry = ""
+        dirtyTick = 1
+      }
+    }
+  }
+  st.osState.updateTickCounter = st.osState.updateTickCounter + 1
+  if (st.osState.updateTickCounter >= 60) {
+    st.osState.updateTickCounter = 0
+    upd.tickScheduler()
+  }
+  if (dirtyTick == 1) { renderDesktop() }
+})
+renderDesktop()

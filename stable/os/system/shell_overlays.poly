@@ -1,0 +1,1529 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Desktop Tiles, Windows & Overlays
+//@AUTHOR: POLYON Core
+//@DESC: Home screen tiles/widgets, floating windows, context menus, glass folders, clipboard, quick snip, UAC, and lock screen
+
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+import "system/security.poly" as sec
+import "system/wm.poly" as wm
+import "system/updater.poly" as upd
+
+fn renderHomeTileBody(tileBox, tl, tid, isWidget, th, hwLive, ramLivePct) {
+  if (isWidget) {
+    let wHead = ui.box(tileBox, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+    let wLeft = ui.box(wHead, { layout: "row", align: "center", gap: 6 })
+    ui.icon(wLeft, tl.icon, { w: 16, h: 16, fg: th.accent })
+    ui.text(wLeft, tl.title, { size: 11.5, weight: 700, fg: th.fg })
+    ui.text(wHead, "LIVE", { size: 9, font: "mono", fg: th.accent2 })
+
+    // Interactive Live Widget Body with working controls right on Home Screen!
+    if (tid == "monitor") {
+      ui.text(tileBox, to_str(hwLive.cpuCores) + " CORES  |  HEAP " + to_str(ramLivePct) + "%", { size: 11, font: "mono", fg: th.fg })
+      let mwRow = ui.box(tileBox, { layout: "row", gap: 6, w: "100%" })
+      kit.mkPill(mwRow, st.osState.perfMode, 1, fn() {
+        if (st.osState.perfMode == "ECO") { st.osState.perfMode = "BALANCED" }
+        else if (st.osState.perfMode == "BALANCED") { st.osState.perfMode = "OVERDRIVE" }
+        else { st.osState.perfMode = "ECO" }
+        st.saveOsState(); st.requestRender()
+      })
+      kit.mkPill(mwRow, "OPEN", 0, fn() { wm.openApp("monitor") })
+    } else if (tid == "polybench") {
+      ui.text(tileBox, "5-Subsystem Ternary + GPU Bench", { size: 10.5, fg: th.muted })
+      let pbRow = ui.box(tileBox, { layout: "row", gap: 6, w: "100%" })
+      kit.mkPill(pbRow, "RUN BENCH", 1, fn() { wm.openApp("polybench") })
+    } else if (tid == "files") {
+      ui.text(tileBox, "Virtual C:\\ Sandbox Storage", { size: 10.5, fg: th.muted })
+      let flRow = ui.box(tileBox, { layout: "row", gap: 6, w: "100%" })
+      kit.mkPill(flRow, "C:\\", 0, fn() { st.osState.filesDir = ""; wm.openApp("files") })
+      kit.mkPill(flRow, "APPS", 1, fn() { st.osState.filesDir = "apps"; wm.openApp("files") })
+    } else if (tid == "settings") {
+      ui.text(tileBox, th.name + " // " + str.upper(st.osState.dockMode), { size: 10, font: "mono", fg: th.accent2 })
+      let stRow = ui.box(tileBox, { layout: "row", gap: 6, w: "100%" })
+      kit.mkPill(stRow, "THEME", 1, fn() {
+        if (st.osState.themeId == "solar") { st.osState.themeId = "gold" }
+        else if (st.osState.themeId == "gold") { st.osState.themeId = "crimson" }
+        else if (st.osState.themeId == "crimson") { st.osState.themeId = "emerald" }
+        else { st.osState.themeId = "solar" }
+        st.saveOsState(); st.requestRender()
+      })
+      kit.mkPill(stRow, "OPEN", 0, fn() { wm.openApp("settings") })
+    } else {
+      ui.text(tileBox, tl.trust, { size: 10, font: "mono", fg: th.accent2 })
+      kit.mkPill(tileBox, "LAUNCH", 1, fn() { wm.openApp(tid) })
+    }
+  } else if (tl.kind == "folder") {
+    let fSq = ui.box(tileBox, {
+      w: 56, h: 56, pad: 6, layout: "grid", cols: "1fr 1fr", gap: 4,
+      bg: "rgba(255,255,255,0.08)", border: th.accentBorder, radius: 16, shadow: 1, glow: th.glow
+    })
+    let fIdx = 0
+    if (tl.items != null) {
+      for sub in tl.items {
+        if (fIdx < 4) {
+          let mini = ui.box(fSq, { w: 18, h: 18, layout: "center", bg: th.cardBg, radius: 5 })
+          ui.icon(mini, sub.icon, { w: 11, h: 11, fg: th.accent2 })
+          fIdx = fIdx + 1
+        }
+      }
+    }
+    ui.text(tileBox, tl.title, { size: 10.5, weight: 700, fg: th.fg, nowrap: 1 })
+  } else {
+    let iconSq = ui.box(tileBox, {
+      w: 54, h: 54, layout: "center",
+      bg: th.cardBg, border: th.accentBorder, radius: 16, shadow: 1, glow: th.glow
+    })
+    ui.icon(iconSq, tl.icon, { w: 26, h: 26, fg: th.accent })
+    ui.text(tileBox, tl.title, { size: 10.5, weight: 700, fg: th.fg, nowrap: 1 })
+  }
+}
+
+fn reflowHomeTilesGrid(tid, moved, nx, ny, mSc, mSr, sw, sh) {
+  let gx0 = 24
+  let gy0 = 26
+  let stepX = 110
+  let stepY = 118
+  let maxCols = math.max(1, math.floor((sw - 140) / stepX))
+  let maxRows = math.max(1, math.floor((sh - 80) / stepY))
+  let dSc = math.min(maxCols, mSc)
+  let dSr = math.min(maxRows, mSr)
+  let dCol = math.max(0, math.min(maxCols - dSc, math.round((nx - gx0) / stepX)))
+  let dRow = math.max(0, math.min(maxRows - dSr, math.round((ny - gy0) / stepY)))
+  moved.x = gx0 + dCol * stepX
+  moved.y = gy0 + dRow * stepY
+
+  let occ = {}
+  let rr = dRow
+  while (rr < dRow + dSr) {
+    let cc = dCol
+    while (cc < dCol + dSc) {
+      occ[to_str(cc) + "_" + to_str(rr)] = 1
+      cc = cc + 1
+    }
+    rr = rr + 1
+  }
+
+  // Collect other tiles on this page sorted by (row, col)
+  let others = []
+  for other in st.osState.tiles {
+    if (other.id != tid && other.page == st.osState.page) {
+      push(others, other)
+    }
+  }
+  let oi = 0
+  while (oi < len(others)) {
+    let oj = oi + 1
+    while (oj < len(others)) {
+      let rA = math.round((others[oi].y - gy0) / stepY)
+      let cA = math.round((others[oi].x - gx0) / stepX)
+      let rB = math.round((others[oj].y - gy0) / stepY)
+      let cB = math.round((others[oj].x - gx0) / stepX)
+      if (rB < rA || (rB == rA && cB < cA)) {
+        let tmp = others[oi]
+        others[oi] = others[oj]
+        others[oj] = tmp
+      }
+      oj = oj + 1
+    }
+    oi = oi + 1
+  }
+
+  for ot in others {
+    let sc = math.min(maxCols, math.max(1, math.round((ot.w + 16) / 110)))
+    let sr = math.min(maxRows, math.max(1, math.round((ot.h + 16) / 118)))
+    let origC = math.max(0, math.min(maxCols - sc, math.round((ot.x - gx0) / stepX)))
+    let origR = math.max(0, math.round((ot.y - gy0) / stepY))
+    let placedC = -1
+    let placedR = -1
+
+    // Test original slot first
+    let okOrig = 1
+    let tr = origR
+    while (tr < origR + sr) {
+      let tc = origC
+      while (tc < origC + sc) {
+        if (occ[to_str(tc) + "_" + to_str(tr)] == 1) { okOrig = 0 }
+        tc = tc + 1
+      }
+      tr = tr + 1
+    }
+    if (okOrig == 1) {
+      placedC = origC
+      placedR = origR
+    } else {
+      let curR = origR
+      let curC = origC + 1
+      let scans = 0
+      let maxScans = (maxRows + 3) * maxCols
+      while (scans < maxScans) {
+        if (curC + sc > maxCols) { curC = 0; curR = curR + 1 }
+        if (curR + sr > maxRows + 2) { curR = 0; curC = 0 }
+        let ok = 1
+        let kr = curR
+        while (kr < curR + sr) {
+          let kc = curC
+          while (kc < curC + sc) {
+            if (occ[to_str(kc) + "_" + to_str(kr)] == 1) { ok = 0 }
+            kc = kc + 1
+          }
+          kr = kr + 1
+        }
+        if (ok == 1) {
+          placedC = curC
+          placedR = curR
+          break
+        }
+        curC = curC + 1
+        scans = scans + 1
+      }
+    }
+    if (placedC < 0) { placedC = origC; placedR = origR }
+    ot.x = gx0 + placedC * stepX
+    ot.y = gy0 + placedR * stepY
+    let pr = placedR
+    while (pr < placedR + sr) {
+      let pc = placedC
+      while (pc < placedC + sc) {
+        occ[to_str(pc) + "_" + to_str(pr)] = 1
+        pc = pc + 1
+      }
+      pr = pr + 1
+    }
+  }
+  st.saveOsState()
+}
+
+fn handleHomeTileDrop(tid, ev, wa, sw, sh) {
+  let moved = wm.findTile(tid)
+  if (moved != null) {
+    let nx = math.max(wa.x, math.min(wa.x + wa.w - moved.w, ev.x))
+    let ny = math.max(wa.y, math.min(wa.y + wa.h - moved.h, ev.y))
+    // Group move if multiple desktop icons were marquee-selected
+    let inGroup = 0
+    if (len(st.osState.selectedTiles) > 1) {
+      for gId in st.osState.selectedTiles {
+        if (gId == tid) { inGroup = 1 }
+      }
+    }
+    if (inGroup == 1) {
+      let gdx = nx - moved.x
+      let gdy = ny - moved.y
+      let gx0 = 24
+      let gy0 = 26
+      let stepX = 110
+      let stepY = 118
+      let maxCols = math.max(1, math.floor((sw - 140) / stepX))
+      for gId in st.osState.selectedTiles {
+        let gt = wm.findTile(gId)
+        if (gt != null && gt.page == st.osState.page) {
+          let gc = math.max(0, math.min(maxCols - 1, math.round(((gt.x + gdx) - gx0) / stepX)))
+          let gr = math.max(0, math.round(((gt.y + gdy) - gy0) / stepY))
+          gt.x = gx0 + gc * stepX
+          gt.y = gy0 + gr * stepY
+        }
+      }
+      st.saveOsState()
+      st.requestRender()
+      return
+    }
+    // 1. Dead-center 1x1 icon-on-icon drop (< 26px) -> Merge into Glass Folder
+    let merged = 0
+    let mSc = math.max(1, math.round((moved.w + 16) / 110))
+    let mSr = math.max(1, math.round((moved.h + 16) / 118))
+    if (mSc == 1 && mSr == 1 && moved.morph == 0 && moved.kind != "folder") {
+      let mcx = nx + moved.w / 2
+      let mcy = ny + moved.h / 2
+      for other in st.osState.tiles {
+        let oSc = math.max(1, math.round((other.w + 16) / 110))
+        let oSr = math.max(1, math.round((other.h + 16) / 118))
+        if (other.id != tid && other.page == st.osState.page && oSc == 1 && oSr == 1) {
+          let ocx = other.x + other.w / 2
+          let ocy = other.y + other.h / 2
+          let dist = math.hypot((mcx - ocx), (mcy - ocy))
+          if (dist < 26) {
+            merged = wm.mergeTilesIntoFolder(tid, other.id)
+            break
+          }
+        }
+      }
+    }
+    // 2. Otherwise snap to POLYON multi-cell grid & auto-reflow displaced icons + widgets (1-to-1 with live preview!)
+    if (merged == 0) { reflowHomeTilesGrid(tid, moved, nx, ny, mSc, mSr, sw, sh) }
+    st.requestRender()
+  }
+}
+
+fn renderHomeTiles(desktopRoot, th, sw, sh, rad, flt, rg) {
+  // ==========================================================================
+  // 3. iPHONE+ HOME SCREEN TILES & INTERACTIVE LIVE WIDGETS
+  // ==========================================================================
+  let wa = wm.getWorkArea()
+  let hwLive = hw.info()
+  let ramLivePct = math.round((hwLive.jvmUsedMb * 100) / math.max(1, hwLive.jvmMaxMb))
+
+  for tl in st.osState.tiles {
+    if (tl.page == st.osState.page) {
+      let tid = tl.id
+      let isResizing = (st.osState.resizingTileId == tid)
+      let isWidget = (tl.morph == 1 || tl.w > 135 || tl.h > 135)
+      let isSelTile = 0
+      for stid in st.osState.selectedTiles {
+        if (stid == tid) { isSelTile = 1 }
+      }
+
+      let tileBox = ui.box(desktopRoot, {
+        pos: "absolute", x: tl.x, y: tl.y, w: tl.w, h: tl.h,
+        pad: st.pick(isWidget, 12, 8),
+        layout: "col",
+        justify: st.pick(isWidget, "space-between", "center"),
+        align: st.pick(isWidget, "flex-start", "center"),
+        gap: 6,
+        bg: st.pick(isSelTile == 1, th.accentSoft, st.pick(isWidget, th.surface, "rgba(18,20,27,0.74)")),
+        border: st.pick(isResizing || isSelTile == 1, th.accent, st.pick(isWidget, th.accentBorder, th.border)),
+        radius: st.pick(isWidget, rad, 22),
+        shadow: st.pick(isWidget, flt, 1),
+        glow: st.pick(isResizing || isSelTile == 1, th.glow, ""),
+        reactiveGlow: rg,
+        homeTile: 1,
+        selectableKey: tid,
+        tileKind: st.pick(isWidget, "widget", tl.kind),
+        tileSpanCols: math.max(1, math.round((tl.w + 16) / 110)),
+        tileSpanRows: math.max(1, math.round((tl.h + 16) / 118)),
+        widgetGridResize: st.pick(isResizing, 1, 0),
+        z: st.pick(isResizing, 80, 12)
+      })
+
+      renderHomeTileBody(tileBox, tl, tid, isWidget, th, hwLive, ramLivePct)
+
+      if (isResizing) {
+        ui.resizable(tileBox, {
+          minW: 94, minH: 102,
+          bounds: { x: wa.x, y: wa.y, w: wa.w, h: wa.h },
+          onEnd: fn(ev) {
+            let rt = wm.findTile(tid)
+            if (rt != null) {
+              rt.x = ev.x
+              rt.y = ev.y
+              wm.setTileSize(tid, ev.w, ev.h)
+            }
+          }
+        })
+      }
+
+      ui.on(tileBox, "contextmenu", fn(ev) {
+        st.osState.drawer = "none"
+        st.osState.snapBarActiveWin = 0
+        st.osState.ctxMenu = { kind: "tile", tileId: tid, x: ev.x, y: ev.y, showOptions: 0 }
+        st.requestRender()
+      })
+
+      ui.draggable(tileBox, {
+        bounds: { x: wa.x, y: wa.y, w: wa.w, h: wa.h },
+        onClick: fn() {
+          if (st.osState.resizingTileId != "") { wm.exitResizeMode(); return }
+          if (!isWidget) { wm.openApp(tid) }
+        },
+        onEnd: fn(ev) {
+          handleHomeTileDrop(tid, ev, wa, sw, sh)
+        }
+      })
+    }
+  }
+
+
+}
+
+fn renderSnapLayoutsPopup(desktopRoot, th, sw, win, wid, rg) {
+  let sbW = 356
+  let sbX = math.max(14, math.min(sw - sbW - 14, win.x + win.w - sbW))
+  let sb = ui.box(desktopRoot, {
+    pos: "fixed", x: sbX, y: win.y + 44, w: sbW, pad: 12,
+    layout: "col", gap: 8, bg: th.surface, border: th.accentBorder,
+    radius: 16, shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "snap_layouts", animFromY: -14, animMs: st.animMs(160), z: 168
+  })
+  ui.text(sb, "POLYON SNAP LAYOUTS (6 GRIDS)", { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+
+  let rowA = ui.box(sb, { layout: "grid", cols: "1fr 1fr", gap: 8, w: "100%" })
+  // 1. 50/50 Split
+  let g1 = ui.box(rowA, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g1, "50 / 50", { size: 9, font: "mono", fg: th.muted })
+  let g1r = ui.box(g1, { layout: "row", gap: 4, w: "100%" })
+  kit.mkPill(g1r, "L", 0, fn() { wm.snapWindow(wid, "l50", "split50"); st.requestRender() })
+  kit.mkPill(g1r, "R", 0, fn() { wm.snapWindow(wid, "r50", "split50"); st.requestRender() })
+
+  // 2. 60/40 Split
+  let g2 = ui.box(rowA, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g2, "60 / 40", { size: 9, font: "mono", fg: th.muted })
+  let g2r = ui.box(g2, { layout: "row", gap: 4, w: "100%" })
+  kit.mkPill(g2r, "60%", 0, fn() { wm.snapWindow(wid, "l60", "split60"); st.requestRender() })
+  kit.mkPill(g2r, "40%", 0, fn() { wm.snapWindow(wid, "r40", "split60"); st.requestRender() })
+
+  let rowB = ui.box(sb, { layout: "grid", cols: "1fr 1fr", gap: 8, w: "100%" })
+  // 3. 3-Column Equal
+  let g3 = ui.box(rowB, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g3, "3 COLUMNS", { size: 9, font: "mono", fg: th.muted })
+  let g3r = ui.box(g3, { layout: "row", gap: 3, w: "100%" })
+  kit.mkPill(g3r, "1", 0, fn() { wm.snapWindow(wid, "c1", "cols3"); st.requestRender() })
+  kit.mkPill(g3r, "2", 0, fn() { wm.snapWindow(wid, "c2", "cols3"); st.requestRender() })
+  kit.mkPill(g3r, "3", 0, fn() { wm.snapWindow(wid, "c3", "cols3"); st.requestRender() })
+
+  // 4. 50% Left + 2 Right Quarters
+  let g4 = ui.box(rowB, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g4, "HALF + 2 QUARTERS", { size: 9, font: "mono", fg: th.muted })
+  let g4r = ui.box(g4, { layout: "row", gap: 3, w: "100%" })
+  kit.mkPill(g4r, "L",  0, fn() { wm.snapWindow(wid, "l50", "left2q"); st.requestRender() })
+  kit.mkPill(g4r, "TR", 0, fn() { wm.snapWindow(wid, "tr",  "left2q"); st.requestRender() })
+  kit.mkPill(g4r, "BR", 0, fn() { wm.snapWindow(wid, "br",  "left2q"); st.requestRender() })
+
+  let rowC = ui.box(sb, { layout: "grid", cols: "1fr 1fr", gap: 8, w: "100%" })
+  // 5. 4-Way Quadrants
+  let g5 = ui.box(rowC, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g5, "4 QUADRANTS", { size: 9, font: "mono", fg: th.muted })
+  let g5r = ui.box(g5, { layout: "row", gap: 3, w: "100%" })
+  kit.mkPill(g5r, "TL", 0, fn() { wm.snapWindow(wid, "tl", "quad4"); st.requestRender() })
+  kit.mkPill(g5r, "TR", 0, fn() { wm.snapWindow(wid, "tr", "quad4"); st.requestRender() })
+  kit.mkPill(g5r, "BL", 0, fn() { wm.snapWindow(wid, "bl", "quad4"); st.requestRender() })
+  kit.mkPill(g5r, "BR", 0, fn() { wm.snapWindow(wid, "br", "quad4"); st.requestRender() })
+
+  // 6. 25 / 50 / 25 Focus
+  let g6 = ui.box(rowC, { layout: "col", gap: 4, pad: 6, bg: th.cardBg, border: th.border, radius: 10 })
+  ui.text(g6, "25 / 50 / 25 FOCUS", { size: 9, font: "mono", fg: th.muted })
+  let g6r = ui.box(g6, { layout: "row", gap: 3, w: "100%" })
+  kit.mkPill(g6r, "L", 0, fn() { wm.snapWindow(wid, "f25l", "focus25"); st.requestRender() })
+  kit.mkPill(g6r, "C", 0, fn() { wm.snapWindow(wid, "f50c", "focus25"); st.requestRender() })
+  kit.mkPill(g6r, "R", 0, fn() { wm.snapWindow(wid, "f25r", "focus25"); st.requestRender() })
+}
+
+fn renderSnapAssistOverlay(desktopRoot, th, rg) {
+  if (st.osState.snapAssist == null || len(st.osState.snapAssist.emptyZones) == 0) { return }
+  let placed = st.osState.snapAssist.placedWinIds
+  if (placed == null) { placed = [st.osState.snapAssist.anchorWinId] }
+
+  // Gather eligible open windows not yet placed in this snap group
+  let cands = []
+  for cand in st.osState.windows {
+    if (wm.isWinIdInList(cand.id, placed) == 0 && (cand.workspace == st.osState.activeWorkspace || cand.pinnedOnTop == 1)) {
+      push(cands, cand)
+    }
+  }
+  if (len(cands) == 0) {
+    st.osState.snapAssist = null
+    return
+  }
+
+  let rad = st.osState.winRadius
+  let totalEmpty = len(st.osState.snapAssist.emptyZones)
+
+  // Secondary remaining empty zones (subtle dimmed slot preview for 3- and 4-zone grids)
+  let zi = 1
+  while (zi < totalEmpty) {
+    let nz = st.osState.snapAssist.emptyZones[zi]
+    let nextBox = ui.box(desktopRoot, {
+      pos: "fixed", x: nz.x, y: nz.y, w: nz.w, h: nz.h,
+      layout: "col", align: "center", justify: "center",
+      bg: "rgba(12,14,20,0.46)", border: th.border, radius: rad,
+      pointerEvents: "none", z: 163
+    })
+    ui.text(nextBox, "NEXT SLOT", { size: 10, weight: 700, font: "mono", fg: th.muted })
+    zi = zi + 1
+  }
+
+  // Active target empty zone: full-zone frosted dimmed backdrop
+  let ez = st.osState.snapAssist.emptyZones[0]
+  let saZone = ui.box(desktopRoot, {
+    pos: "fixed", x: ez.x, y: ez.y, w: ez.w, h: ez.h, pad: 18,
+    layout: "col", gap: 14, bg: "rgba(12,14,20,0.82)", border: th.accentBorder,
+    radius: rad, shadow: 2, glow: th.glow, reactiveGlow: rg, noHoverBorder: 1,
+    overflow: "scroll", animKey: "snap_assist_" + ez.zone, animFromY: 12, animMs: st.animMs(170), z: 165
+  })
+  // Clicking empty dimmed backdrop dismisses Snap Assist
+  ui.on(saZone, "click", fn() { st.osState.snapAssist = null; st.requestRender() })
+
+  // Subtle top bar inside dimmed zone
+  let saHdr = ui.box(saZone, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let slotLabel = st.pick(totalEmpty > 1, "SNAP ASSIST  ·  " + to_str(totalEmpty) + " SLOTS LEFT  ·  CLICK A WINDOW", "SNAP ASSIST  ·  CLICK A WINDOW TO SNAP HERE")
+  ui.text(saHdr, slotLabel, { size: 10, weight: 700, font: "mono", fg: th.accent2 })
+  kit.mkWinCtrlBtn(saHdr, "X", 0, 0, fn() { st.osState.snapAssist = null; st.requestRender() })
+
+  // Responsive grid of visual open-window preview cards
+  let innerW = math.max(180, ez.w - 36)
+  let cols = 1
+  if (innerW >= 460 && len(cands) >= 2) { cols = 2 }
+  if (innerW >= 780 && len(cands) >= 3) { cols = 3 }
+  let gap = 14
+  let cardW = math.min(270, math.floor((innerW - gap * (cols - 1)) / cols))
+  let cardH = math.min(182, math.max(124, math.floor(cardW * 0.66)))
+
+  let gridWrap = ui.box(saZone, { layout: "col", gap: gap, align: "center", justify: "center", w: "100%" })
+  let ci = 0
+  while (ci < len(cands)) {
+    let rowBox = ui.box(gridWrap, { layout: "row", gap: gap, justify: "center", align: "center", w: "100%" })
+    let colIdx = 0
+    while (colIdx < cols && ci < len(cands)) {
+      let cand = cands[ci]
+      let cid = cand.id
+      let czone = ez.zone
+
+      let wCard = ui.box(rowBox, {
+        w: cardW, h: cardH, pad: 10, layout: "col", justify: "space-between", gap: 8,
+        bg: th.surface, border: th.border, hoverBg: th.accentSoft, hoverBorder: th.accent,
+        radius: 16, shadow: 1, glow: th.glow, reactiveGlow: rg
+      })
+      ui.on(wCard, "click", fn() { wm.snapAssistFill(cid, czone) })
+
+      // Mini window titlebar
+      let cHdr = ui.box(wCard, { layout: "row", justify: "space-between", align: "center", w: "100%", pointerEvents: "none" })
+      let cLeft = ui.box(cHdr, { layout: "row", align: "center", gap: 7, pointerEvents: "none" })
+      ui.icon(cLeft, cand.icon, { w: 14, h: 14, fg: th.accent2 })
+      ui.text(cLeft, cand.title, { size: 11.5, weight: 700, fg: th.fg })
+      let badgeTxt = st.pick(cand.minimized == 1, "MIN", "OPEN")
+      ui.text(cHdr, badgeTxt, { size: 8.5, weight: 700, font: "mono", fg: th.muted })
+
+      // Mini window body preview frame
+      let cPrev = ui.box(wCard, {
+        layout: "col", align: "center", justify: "center", gap: 6,
+        w: "100%", h: cardH - 48, bg: th.surfaceSolid, border: th.border,
+        radius: 10, pad: 8, pointerEvents: "none"
+      })
+      ui.icon(cPrev, cand.icon, { w: 30, h: 30, fg: th.accent })
+      ui.text(cPrev, to_str(cand.w) + "x" + to_str(cand.h), { size: 9, font: "mono", fg: th.muted })
+
+      ci = ci + 1
+      colIdx = colIdx + 1
+    }
+  }
+}
+
+fn renderFloatingWindows(desktopRoot, th, sw, sh, rad, flt, rg) {
+  // ==========================================================================
+  // 4. FLOATING WINDOWS (Flicker-Free Drag + Live Snap Ghost + Window Controls + Pin)
+  // ==========================================================================
+  for win in st.osState.windows {
+    if (wm.isWindowVisibleInActiveWs(win) == 1) {
+      let wid = win.id
+      let isMax = (win.maximized == 1)
+      let wx = st.pick(isMax, 0, win.x)
+      let wy = st.pick(isMax, 0, win.y)
+      let ww = st.pick(isMax, sw, win.w)
+      let wh = st.pick(isMax, sh, win.h)
+      let winZ = st.pick(win.pinnedOnTop == 1, 95 + (win.z % 20), 20 + (win.z % 68))
+      let winBox = ui.box(desktopRoot, {
+        pos: "absolute", x: wx, y: wy, w: ww, h: wh,
+        layout: "col",
+        bg: th.surface,
+        border: st.pick(isMax, "none", st.pick(win.pinnedOnTop == 1, th.accent, th.accentBorder)),
+        radius: st.pick(isMax, 0, rad), shadow: st.pick(isMax, 0, flt),
+        glow: st.pick(isMax, "", th.glow), overflow: "hidden",
+        snapEnabled: 1, snapMargin: 0, snapTopY: 0, snapBottomMargin: 0,
+        snapEdgePx: 18, snapCornerPx: 22,
+        snapGhostColor: th.accentSoft, snapGhostBorder: th.accentBorder,
+        noHoverBorder: 1, z: winZ
+      })
+      // Solid opaque click shield: blocks clicks from bleeding through to desktop icons or windows behind, and focuses this window!
+      ui.on(winBox, "click", fn() {
+        wm.focusWindow(wid)
+        st.requestRender()
+      })
+
+      // Window Title Bar (OS Shell Surface -> reactiveGlow enabled)
+      let tb = ui.box(winBox, {
+        w: "100%", h: 42, pad: "0 12",
+        layout: "row", justify: "space-between", align: "center",
+        bg: st.pick(st.osState.accentOnTitlebar == 1, th.headerBg, th.surfaceSolid),
+        borderBottom: th.border,
+        radius: st.pick(isMax, 0, rad), edgeDock: "bottom",
+        reactiveGlow: rg
+      })
+      let tbLeft = ui.box(tb, { layout: "row", align: "center", gap: 8 })
+      ui.icon(tbLeft, win.icon, { w: 16, h: 16, fg: th.accent })
+      ui.text(tbLeft, win.title, { size: 12.5, weight: 700, fg: th.fg })
+      ui.text(tbLeft, st.pick(win.pinnedOnTop == 1, "PINNED", win.trust), { size: 9.5, font: "mono", fg: th.accent2 })
+
+      // Top-Right Window Controls: PIN | SNAP | - | [] | X
+      let tbRight = ui.box(tb, { layout: "row", align: "center", gap: 5 })
+      kit.mkWinCtrlBtn(tbRight, "P", 0, win.pinnedOnTop, fn() {
+        let target = wm.findWindowById(wid)
+        if (target != null) {
+          target.pinnedOnTop = st.pick(target.pinnedOnTop == 1, 0, 1)
+          st.requestRender()
+        }
+      })
+      kit.mkWinCtrlBtn(tbRight, "#", 0, st.osState.snapBarActiveWin == wid, fn() {
+        st.osState.snapBarActiveWin = st.pick(st.osState.snapBarActiveWin == wid, 0, wid)
+        st.requestRender()
+      })
+      kit.mkWinCtrlBtn(tbRight, "-", 0, 0, fn() {
+        let target = wm.findWindowById(wid)
+        if (target != null) { target.minimized = 1; st.osState.snapBarActiveWin = 0; st.requestRender() }
+      })
+      let maxBtn = kit.mkWinCtrlBtn(tbRight, "[]", 0, win.maximized, fn() {
+        wm.toggleMaximizeWindow(wid)
+        st.requestRender()
+      })
+      ui.on(maxBtn, "contextmenu", fn() {
+        st.osState.snapBarActiveWin = st.pick(st.osState.snapBarActiveWin == wid, 0, wid)
+        st.requestRender()
+      })
+      kit.mkWinCtrlBtn(tbRight, "X", 1, 0, fn() {
+        wm.closeWindow(wid)
+        st.requestRender()
+      })
+
+      // Full POLYON Snap Layouts Popup (All 6 Grids, NO Premade App Pairs)
+      if (st.osState.snapBarActiveWin == wid) {
+        renderSnapLayoutsPopup(desktopRoot, th, sw, win, wid, rg)
+      }
+
+      // App Content Area (strictly NO reactiveGlow inside app body)
+      let body = ui.box(winBox, {
+        w: "100%", flex: 1, h: math.max(120, wh - 42), pad: 14,
+        layout: "col", gap: 10, bg: th.surfaceSolid,
+        radius: st.pick(isMax, 0, rad), edgeDock: "top", scroll: 1
+      })
+      wm.mountWindowContent(body, win)
+
+      // Live 60 FPS Freeform 8-Direction Window Resize (zero grid snap)
+      if (win.maximized == 0) {
+        ui.resizable(winBox, {
+          minW: 380, minH: 280,
+          bounds: { x: 0, y: 0, w: sw, h: sh },
+          onEnd: fn(ev) {
+            let target = wm.findWindowById(wid)
+            if (target != null) {
+              target.x = math.max(0, math.min(sw - 200, math.round(ev.x)))
+              target.y = math.max(0, math.min(sh - 120, math.round(ev.y)))
+              target.w = math.max(380, math.min(sw - target.x, math.round(ev.w)))
+              target.h = math.max(280, math.min(sh - target.y, math.round(ev.h)))
+              st.requestRender()
+            }
+          }
+        })
+      }
+
+      // Double-click title bar -> Maximize / Restore (respects dblClickMax)
+      ui.on(winBox, "dblclick", fn() {
+        if (st.osState.dblClickMax == 1) {
+          wm.toggleMaximizeWindow(wid)
+          st.requestRender()
+        }
+      })
+      // Flicker-free 60 FPS dragging with edge/corner auto-snap + Snap Assist
+      ui.draggable(winBox, {
+        handle: tb,
+        bounds: { x: 0, y: 0, w: sw, h: sh },
+        onEnd: fn(ev) {
+          let target = wm.findWindowById(wid)
+          if (target != null) {
+            if (ev.snapZone != null && len(ev.snapZone) > 0) {
+              wm.snapWindow(wid, ev.snapZone, ev.snapLayout)
+              st.requestRender()
+              return
+            }
+            let ex = ev.x
+            let ey = ev.y
+            let cx = ex + math.floor(target.w / 2)
+            let snapEdge = 36
+            if (ey <= 28 && (ex <= snapEdge || ex + target.w >= sw - snapEdge)) {
+              if (ex <= snapEdge)              { wm.snapWindow(wid, "tl", "quad4") }
+              else                             { wm.snapWindow(wid, "tr", "quad4") }
+            } else if (ex <= snapEdge) {
+              if (ey + target.h >= sh - 80)    { wm.snapWindow(wid, "bl", "quad4") }
+              else                             { wm.snapWindow(wid, "l50", "split50") }
+            } else if (ex + target.w >= sw - snapEdge || cx >= sw - 60) {
+              if (ey + target.h >= sh - 80)    { wm.snapWindow(wid, "br", "quad4") }
+              else                             { wm.snapWindow(wid, "r50", "split50") }
+            } else {
+              target.x = math.max(8, math.min(sw - 120, ex))
+              target.y = math.max(40, math.min(sh - 80, ey))
+              target.maximized = 0
+              wm.focusWindow(wid)
+            }
+            st.requestRender()
+          }
+        }
+      })
+    }
+  }
+
+  // ==========================================================================
+  // 4B. POLYON SNAP ASSIST OVERLAY (Pick which open window fills empty zone)
+  // ==========================================================================
+  renderSnapAssistOverlay(desktopRoot, th, rg)
+
+
+}
+
+fn renderContextMenu(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 5. RIGHT-CLICK FLOATING CONTEXT MENU (Tile / Desktop / Taskbar-Edge Tab)
+  // ==========================================================================
+  if (st.osState.ctxMenu != null) {
+    let cm = st.osState.ctxMenu
+    let mx = math.min(sw - 238, math.max(12, cm.x))
+    let my = math.min(sh - 256, math.max(46, cm.y))
+    let menu = ui.box(desktopRoot, {
+      pos: "fixed", x: mx, y: my, w: 226, pad: 12,
+      layout: "col", gap: 7, bg: th.surface, border: th.accentBorder,
+      radius: 18, shadow: 2, glow: th.glow, reactiveGlow: rg,
+      animKey: "ctx_menu", animFromY: -10, animMs: st.animMs(140), z: 175
+    })
+
+    if (cm.kind == "tile") {
+      let tl = wm.findTile(cm.tileId)
+      if (tl != null) {
+        let tid = tl.id
+        ui.text(menu, str.upper(tl.title), { size: 10.5, weight: 700, font: "mono", fg: th.accent })
+        if (cm.showOptions == 0) {
+          kit.mkPill(menu, "Open App", 1, fn() { wm.openApp(tid) })
+          kit.mkPill(menu, "Icon Options  >", 0, fn() { st.osState.ctxMenu.showOptions = 1; st.requestRender() })
+          kit.mkPill(menu, st.pick(tl.pinned == 1, "Unpin from Taskbar", "Pin to Taskbar"), 0, fn() {
+            tl.pinned = st.pick(tl.pinned == 1, 0, 1); st.osState.ctxMenu = null; st.saveOsState(); st.requestRender()
+          })
+          kit.mkPill(menu, "Move to Next Page", 0, fn() {
+            if (st.osState.pageCount < 2) { st.osState.pageCount = 2 }
+            tl.page = (tl.page + 1) % st.osState.pageCount
+            st.osState.ctxMenu = null; st.saveOsState(); st.requestRender()
+          })
+        } else {
+          ui.text(menu, "ICON OPTIONS", { size: 9.5, font: "mono", fg: th.muted })
+          kit.mkPill(menu, "Resize (Live Widget)", 1, fn() { wm.enterResizeMode(tid) })
+          kit.mkPill(menu, "Reset to Squircle Icon", 0, fn() { st.osState.ctxMenu = null; wm.setTileSize(tid, 94, 102) })
+          kit.mkPill(menu, "< Back", 0, fn() { st.osState.ctxMenu.showOptions = 0; st.requestRender() })
+        }
+      }
+    } else if (cm.kind == "dock") {
+      ui.text(menu, "TASKBAR & EDGE TAB", { size: 10.5, weight: 700, font: "mono", fg: th.accent })
+      kit.mkPill(menu, st.pick(st.osState.dockMode == "autohide", "Make Permanent Taskbar", "Switch to Auto-Hide Tab"), 1, fn() {
+        st.osState.dockMode = st.pick(st.osState.dockMode == "autohide", "permanent", "autohide")
+        st.osState.dockExpanded = 0
+        st.osState.ctxMenu = null; st.saveOsState(); st.requestRender()
+      })
+    } else {
+      ui.text(menu, "POLYON DESKTOP", { size: 10.5, weight: 700, font: "mono", fg: th.accent })
+      kit.mkPill(menu, "Open My AI Panel", 1, fn() { st.osState.ctxMenu = null; st.osState.drawer = "ai"; st.requestRender() })
+      kit.mkPill(menu, "Control Center",   0, fn() { st.osState.ctxMenu = null; st.osState.drawer = "control"; st.requestRender() })
+      kit.mkPill(menu, "Capture Snapshot", 0, fn() { st.osState.ctxMenu = null; st.takeSnapshot("Quick Checkpoint") })
+      kit.mkPill(menu, "Add Home Page",    0, fn() { st.osState.pageCount = st.osState.pageCount + 1; st.osState.page = st.osState.pageCount - 1; st.osState.ctxMenu = null; st.saveOsState(); st.requestRender() })
+      kit.mkPill(menu, "Scan Virtual C:",  0, fn() { st.osState.ctxMenu = null; wm.discoverApps(); st.requestRender() })
+    }
+  }
+
+
+}
+
+
+
+fn renderGlassFolderOverlay(desktopRoot, th, sw, sh, rg) {
+  if (len(st.osState.openFolderId) == 0) { return }
+  let fl = wm.findTile(st.osState.openFolderId)
+  if (fl == null || fl.kind != "folder") { return }
+
+  let backdrop = ui.box(desktopRoot, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    layout: "center", bg: "rgba(5,6,10,0.52)", z: 177
+  })
+  ui.on(backdrop, "click", fn() { st.osState.openFolderId = ""; st.osState.folderEditMode = 0; st.requestRender() })
+
+  let fx = math.floor(sw / 2) - 200
+  let fy = math.floor(sh / 2) - 175
+  let fw = 400
+  let fModal = ui.box(desktopRoot, {
+    pos: "fixed", x: fx, y: fy, w: fw, pad: 20,
+    layout: "col", gap: 14, bg: th.surface, border: th.accentBorder, radius: 28,
+    shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "glass_folder", animFromY: 16, animMs: st.animMs(170), z: 178
+  })
+  let fHdr = ui.box(fModal, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let fInp = ui.input(fHdr, {
+    w: 220, h: 32, value: fl.title, placeholder: "Folder name...",
+    bg: "rgba(255,255,255,0.06)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+  })
+  ui.on(fInp, "change", fn(val) { fl.title = to_str(val); st.saveOsState() })
+  let fActs = ui.box(fHdr, { layout: "row", gap: 6, align: "center" })
+  kit.mkPill(fActs, st.pick(st.osState.folderEditMode == 1, "DONE", "EDIT"), st.osState.folderEditMode, fn() {
+    st.osState.folderEditMode = st.pick(st.osState.folderEditMode == 1, 0, 1); st.requestRender()
+  })
+  kit.mkWinCtrlBtn(fActs, "X", 1, 0, fn() { st.osState.openFolderId = ""; st.osState.folderEditMode = 0; st.requestRender() })
+
+  let fGrid = ui.box(fModal, { layout: "grid", cols: "1fr 1fr 1fr", gap: 12, w: "100%" })
+  if (fl.items != null) {
+    for sub in fl.items {
+      let sid = sub.id
+      let sCard = ui.box(fGrid, {
+        layout: "col", align: "center", gap: 7, pad: 12,
+        bg: th.cardBg, border: st.pick(st.osState.folderEditMode == 1, th.accentBorder, th.border),
+        radius: 18, reactiveGlow: rg, z: 179
+      })
+      let icoWrap = ui.box(sCard, { w: 46, h: 46, layout: "center", bg: th.surfaceSolid, border: th.border, radius: 14 })
+      ui.icon(icoWrap, sub.icon, { w: 24, h: 24, fg: th.accent })
+      ui.text(sCard, sub.title, { size: 10.5, weight: 700, fg: th.fg, nowrap: 1 })
+      if (st.osState.folderEditMode == 1) {
+        kit.mkPill(sCard, "REMOVE", 0, fn() { wm.removeAppFromFolder(fl.id, sid) })
+      } else {
+        ui.draggable(sCard, {
+          bounds: { x: 0, y: 0, w: sw, h: sh },
+          onClick: fn() { st.osState.openFolderId = ""; wm.openApp(sid) },
+          onEnd: fn(ev) {
+            if (ev.x < fx - 24 || ev.x > fx + fw + 24 || ev.y < fy - 24 || ev.y > fy + 360) {
+              wm.removeAppFromFolder(fl.id, sid)
+              let movedOut = wm.findTile(sid)
+              if (movedOut != null) {
+                movedOut.x = math.max(24, math.min(sw - 140, ev.x))
+                movedOut.y = math.max(26, math.min(sh - 120, ev.y))
+                wm.reflowTilesAround(sid)
+                st.saveOsState()
+              }
+              st.osState.openFolderId = ""
+              st.requestRender()
+            }
+          }
+        })
+      }
+    }
+  }
+  ui.text(fModal, "Tip: Click title to rename, or drag any icon outside to move it back to Home", { size: 9.5, fg: th.muted })
+}
+
+fn renderClipPickerOverlay(desktopRoot, th, sw, sh, rg) {
+  if (st.osState.clipPicker == null) { return }
+  let cpW = 368
+  let cpX = math.max(12, math.min(sw - cpW - 12, st.osState.clipPicker.x))
+  let cpY = math.max(46, math.min(sh - 320, st.osState.clipPicker.y))
+  let cp = ui.box(desktopRoot, {
+    pos: "fixed", x: cpX, y: cpY, w: cpW, pad: 14,
+    layout: "col", gap: 8, bg: th.surface, border: th.accentBorder, radius: 22,
+    shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "clip_picker", animFromY: -10, animMs: st.animMs(140), z: 185
+  })
+  let cpHdr = ui.box(cp, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(cpHdr, "5-ITEM CLIPBOARD  //  TAP 1-5", { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+  let cpBtns = ui.box(cpHdr, { layout: "row", gap: 5 })
+  kit.mkPill(cpBtns, "CLEAR", 0, fn() { st.osState.clipItems = []; st.saveClipboard(); st.osState.clipPicker = null; st.requestRender() })
+  kit.mkWinCtrlBtn(cpBtns, "X", 1, 0, fn() { st.osState.clipPicker = null; st.requestRender() })
+
+  if (len(st.osState.clipItems) == 0) {
+    ui.text(cp, "Clipboard empty. Press Ctrl+C on an input, file, or window to save up to 5 items.", { size: 10.5, fg: th.muted })
+  } else {
+    let cIdx = 0
+    for it in st.osState.clipItems {
+      let curSlot = cIdx
+      let row = ui.box(cp, {
+        layout: "row", justify: "space-between", align: "center", w: "100%", pad: "9 10",
+        bg: th.cardBg, border: th.border, radius: 14, reactiveGlow: rg
+      })
+      let leftGrp = ui.box(row, { layout: "row", gap: 9, align: "center", w: 245 })
+      let badge = ui.box(leftGrp, { w: 22, h: 22, layout: "center", bg: th.accentSoft, border: th.accentBorder, radius: 7 })
+      ui.text(badge, to_str(curSlot + 1), { size: 10, weight: 700, font: "mono", fg: th.accent2 })
+      let txtCol = ui.box(leftGrp, { layout: "col", gap: 2, w: 210 })
+      ui.text(txtCol, it.label, { size: 10.5, weight: 700, fg: th.fg, nowrap: 1 })
+      ui.text(txtCol, it.kind + "  |  " + it.ts, { size: 9, font: "mono", fg: th.muted })
+      ui.on(leftGrp, "click", fn() { st.pasteClipboardSlot(curSlot) })
+      kit.mkWinCtrlBtn(row, "X", 0, 0, fn() {
+        let kept = []
+        let j = 0
+        for x in st.osState.clipItems {
+          if (j != curSlot) { push(kept, x) }
+          j = j + 1
+        }
+        st.osState.clipItems = kept
+        st.saveClipboard()
+        st.requestRender()
+      })
+      cIdx = cIdx + 1
+    }
+  }
+}
+
+fn renderQuickSnipOverlay(desktopRoot, th, sw, sh, rg) {
+  if (st.osState.snipMode <= 0) { return }
+  if (st.osState.snipMode == 2) {
+    ui.box(desktopRoot, {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+      bg: "rgba(4,5,8,0.44)", pointerEvents: "none", z: 188
+    })
+  }
+  let snBar = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) - 270, y: 44, w: 540, pad: "10 14",
+    layout: "row", justify: "space-between", align: "center", gap: 8,
+    bg: th.surface, border: th.accent, radius: 20, shadow: 2, glow: th.glow,
+    reactiveGlow: rg, animKey: "snip_bar", animFromY: -18, animMs: st.animMs(150), z: 194
+  })
+  ui.text(snBar, "QUICK SNIP", { size: 10, weight: 700, font: "mono", fg: th.accent })
+  kit.mkPill(snBar, "FULL SCREEN", 1, fn() { st.triggerSnipCapture(0, 0, sw, sh, "Full Screen") })
+  let topW = wm.findWindowById(wm.getTopWindowId())
+  if (topW != null) {
+    kit.mkPill(snBar, "WINDOW", 0, fn() { st.triggerSnipCapture(topW.x, topW.y, topW.w, topW.h, topW.title) })
+  }
+  kit.mkPill(snBar, "REGION", st.osState.snipMode == 2, fn() { st.osState.snipMode = 2; st.requestRender() })
+  if (st.osState.snipMode == 2) {
+    kit.mkPill(snBar, "SAVE BOX", 1, fn() {
+      let sr = st.osState.snipRect
+      st.triggerSnipCapture(sr.x, sr.y, sr.w, sr.h, "Region " + to_str(sr.w) + "x" + to_str(sr.h))
+    })
+  }
+  kit.mkWinCtrlBtn(snBar, "X", 1, 0, fn() { st.osState.snipMode = 0; st.requestRender() })
+
+  if (st.osState.snipMode == 2) {
+    let sr = st.osState.snipRect
+    let sFrame = ui.box(desktopRoot, {
+      pos: "fixed", x: sr.x, y: sr.y, w: sr.w, h: sr.h, pad: 8,
+      bg: "rgba(255,94,0,0.05)", border: th.accent, radius: 8, z: 190
+    })
+    let dimBadge = ui.box(sFrame, { pad: "3 8", bg: th.surface, border: th.accentBorder, radius: 8, w: 156 })
+    ui.text(dimBadge, "DRAG  " + to_str(sr.w) + " x " + to_str(sr.h) + " px", { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+    ui.draggable(sFrame, {
+      bounds: { x: 0, y: 0, w: sw, h: sh },
+      onEnd: fn(ev) {
+        st.osState.snipRect.x = math.max(0, math.min(sw - st.osState.snipRect.w, ev.x))
+        st.osState.snipRect.y = math.max(0, math.min(sh - st.osState.snipRect.h, ev.y))
+        st.requestRender()
+      }
+    })
+    // Live Draggable Corner Resize Handle for Snip Box
+    let sHandle = ui.box(desktopRoot, {
+      pos: "fixed", x: sr.x + sr.w - 11, y: sr.y + sr.h - 11, w: 22, h: 22,
+      layout: "center", bg: th.accent, border: "#FFFFFF", radius: 11, shadow: 2, z: 192
+    })
+    ui.text(sHandle, "+", { size: 11, weight: 700, fg: "#0A0A0D" })
+    ui.draggable(sHandle, {
+      bounds: { x: sr.x + 80, y: sr.y + 60, w: sw - sr.x, h: sh - sr.y },
+      onEnd: fn(ev) {
+        st.osState.snipRect.w = math.max(90, math.min(sw - sr.x, (ev.x - sr.x) + 11))
+        st.osState.snipRect.h = math.max(70, math.min(sh - sr.y, (ev.y - sr.y) + 11))
+        st.requestRender()
+      }
+    })
+  }
+}
+
+
+fn renderUpdatePromptOverlay(desktopRoot, th, sw, sh, rg) {
+  if (st.osState.updatePrompt == null) { return }
+  let up = st.osState.updatePrompt
+  let back = ui.box(desktopRoot, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    bg: "rgba(4,6,10,0.68)", noHoverBorder: 1, z: 214
+  })
+  ui.on(back, "click", fn() { st.osState.updatePrompt = null; st.requestRender() })
+
+  let pw = math.min(480, sw - 48)
+  let px = math.floor((sw - pw) / 2)
+  let py = math.floor((sh - 270) / 2)
+  let box = ui.box(desktopRoot, {
+    pos: "fixed", x: px, y: math.max(56, py), w: pw, pad: 20,
+    layout: "col", gap: 12, bg: th.surface, border: th.accentBorder,
+    radius: 22, shadow: 2, glow: th.glow, reactiveGlow: rg, noHoverBorder: 1,
+    animKey: "upd_prompt", animFromY: 16, animMs: st.animMs(180), z: 215
+  })
+  ui.on(box, "click", fn() { st.requestRender() })
+
+  let hdr = ui.box(box, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let hLeft = ui.box(hdr, { layout: "row", align: "center", gap: 10 })
+  let ico = ui.box(hLeft, { w: 34, h: 34, layout: "center", bg: th.accentSoft, border: th.accentBorder, radius: 11 })
+  ui.icon(ico, "bolt", { w: 18, h: 18, fg: th.accent2 })
+  let hTxt = ui.box(hLeft, { layout: "col", gap: 1 })
+  ui.text(hTxt, "POLYON UPDATE PERMISSION", { size: 10, weight: 700, font: "mono", fg: th.accent2 })
+  ui.text(hTxt, "Ready to install POLYON v" + to_str(up.version), { size: 14, weight: 700, fg: th.fg })
+  kit.mkWinCtrlBtn(hdr, "X", 0, 0, fn() { st.osState.updatePrompt = null; st.requestRender() })
+
+  ui.text(box, to_str(up.title) + "  ·  " + to_str(up.changedCount) + " verified delta module(s)", { size: 11.5, weight: 700, fg: th.fg })
+  ui.text(box, to_str(up.notes), { size: 11, fg: th.muted })
+  let actNote = st.pick(up.insideActive == 1, "You are inside Active Hours — install now only if it's a good time, or schedule for 2:00 AM.", "You are outside Active Hours. Previous files will be backed up for 1-click rollback.")
+  ui.text(box, actNote, { size: 10, font: "mono", fg: th.accent2 })
+
+  let btnRow = ui.box(box, { layout: "row", justify: "space-between", align: "center", gap: 8, w: "100%" })
+  let leftBtns = ui.box(btnRow, { layout: "row", gap: 8 })
+  kit.mkPill(leftBtns, "Install Now", 1, fn() { upd.applyStagedUpdate() })
+  kit.mkPill(leftBtns, "Schedule 2:00 AM", 0, fn() { upd.scheduleUpdate(2) })
+  kit.mkPill(btnRow, "Remind Later", 0, fn() { upd.remindLater(4) })
+}
+
+fn renderUacShieldOverlay(desktopRoot, th, sw, sh, rg) {
+  if (st.osState.uacPrompt == null) { return }
+  let up = st.osState.uacPrompt
+  let isTampered = (up.status == "N: TAMPERED")
+  let uacBg = ui.box(desktopRoot, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    layout: "center", bg: "rgba(4,5,8,0.78)", z: 196
+  })
+  let uCard = ui.box(uacBg, {
+    w: 456, pad: 22, layout: "col", gap: 12,
+    bg: th.surface, border: st.pick(isTampered, "#FF2E54", th.accent),
+    radius: 24, shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "uac_shield", animFromY: 16, animMs: st.animMs(160)
+  })
+  ui.text(uCard, "POLYON UAC // CRYPTOGRAPHIC @SIG VERIFICATION", { size: 10.5, weight: 700, font: "mono", fg: st.pick(isTampered, "#FF7088", th.accent2) })
+  ui.text(uCard, up.title, { size: 17, weight: 700, fg: th.fg })
+  let metaBox = ui.box(uCard, { layout: "col", gap: 4, pad: 12, bg: th.surfaceSolid, border: th.border, radius: 14, w: "100%" })
+  ui.text(metaBox, "Publisher: " + up.author, { size: 11, font: "mono", fg: th.fg })
+  ui.text(metaBox, "Trust State: " + up.status, { size: 11, weight: 700, font: "mono", fg: st.pick(isTampered, "#FF7088", th.accent2) })
+  ui.text(metaBox, "Location: Virtual C:\\" + up.path, { size: 10, font: "mono", fg: th.muted })
+  ui.text(uCard, up.desc, { size: 11, fg: th.muted })
+
+  let uBtns = ui.box(uCard, { layout: "row", justify: "space-between", gap: 8, w: "100%" })
+  kit.mkPill(uBtns, "BLOCK", 0, fn() { st.osState.uacPrompt = null; st.requestRender() })
+  kit.mkPill(uBtns, "ALLOW ONCE", 0, fn() {
+    let targetApp = up.appId
+    st.osState.uacPrompt = null
+    st.osState.uacBypassAppId = targetApp
+    wm.openApp(targetApp)
+  })
+  kit.mkPill(uBtns, "SIGN & TRUST", 1, fn() {
+    let targetApp = up.appId
+    sec.signAndTrustApp(up.path)
+    st.osState.uacPrompt = null
+    st.pushNote("UAC Publisher Signed", up.title + " verified & signed with certs/polyon_core.pcer.")
+    wm.openApp(targetApp)
+  })
+}
+
+fn renderLockNotifications(lkMid, th, sw, sh, rg, hasSec) {
+  let lkNotes = ui.box(lkMid, { layout: "col", gap: 8, w: 376, maxH: 230, scroll: 1 })
+  let totalLkN = len(st.osState.notifications)
+  let shownCap = math.min(3, totalLkN)
+  if (totalLkN == 0) {
+    let emp = ui.box(lkNotes, {
+      pad: "12 16", bg: "rgba(255,255,255,0.055)", border: "rgba(255,255,255,0.14)",
+      radius: 18, w: "100%", layout: "center", reactiveGlow: rg
+    })
+    ui.text(emp, "No notifications", { size: 11, fg: th.muted })
+  } else {
+    let nCount = 0
+    for ln in st.osState.notifications {
+      if (nCount < 3) {
+        let curIdx = nCount
+        let isLastLk = (nCount == shownCap - 1)
+        let clearing = (st.osState.notifClearing == 1)
+        let lCard = ui.box(lkNotes, {
+          layout: "col", pad: "11 15", gap: 3, w: "100%",
+          bg: "rgba(255,255,255,0.07)", border: "rgba(255,255,255,0.16)", radius: 18,
+          reactiveGlow: rg, swipeLeftDismiss: 1, z: 224,
+          animKey: st.pick(clearing, "lk_notif_clear_" + to_str(curIdx), ""),
+          animToX: st.pick(clearing, -420, null),
+          animDelayMs: curIdx * 45,
+          animMs: st.animMs(240),
+          animEndEvent: st.pick(clearing && isLastLk, 1, 0)
+        })
+        if (clearing && isLastLk) {
+          ui.on(lCard, "change", fn() {
+            st.osState.notifications = []
+            st.osState.unreadAlerts = 0
+            st.osState.toast = null
+            st.osState.notifClearing = 0
+            st.requestRender()
+          })
+        }
+        let lHdr = ui.box(lCard, { layout: "row", justify: "space-between", align: "center", w: "100%", pointerEvents: "none" })
+        ui.text(lHdr, ln.title, { size: 11, weight: 700, fg: th.fg })
+        ui.text(lHdr, ln.ts, { size: 9.5, font: "mono", fg: th.muted })
+        ui.text(lCard, st.pick(st.osState.hideLockNotifs == 1, "Content hidden on Lock Screen", ln.body), { size: 10, fg: th.muted })
+        ui.draggable(lCard, {
+          bounds: { x: -420, y: 0, w: sw + 420, h: sh },
+          onClick: fn() {
+            if (!hasSec) {
+              st.osState.locked = 0
+              st.osState.drawer = "notify"
+              st.osState.unreadAlerts = 0
+            } else {
+              st.osState.lockChallengeOpen = 1
+            }
+            st.requestRender()
+          },
+          onEnd: fn(ev) {
+            if (ev.dx < -55) {
+              let kept = []
+              let ki = 0
+              for item in st.osState.notifications {
+                if (ki != curIdx) { push(kept, item) }
+                ki = ki + 1
+              }
+              st.osState.notifications = kept
+              st.osState.unreadAlerts = math.max(0, st.osState.unreadAlerts - 1)
+            }
+            st.requestRender()
+          }
+        })
+        nCount = nCount + 1
+      }
+    }
+    let clrRow = ui.box(lkMid, { layout: "row", justify: "center", align: "center", w: 376 })
+    let lkClrBtn = ui.box(clrRow, {
+      pad: "6 16", layout: "center", radius: 14, z: 225,
+      bg: "rgba(255,255,255,0.06)", border: th.accentBorder, reactiveGlow: rg
+    })
+    ui.text(lkClrBtn, "Clear all", { size: 10, weight: 700, fg: th.fg })
+    ui.on(lkClrBtn, "click", fn() {
+      if (len(st.osState.notifications) > 0 && st.osState.notifClearing == 0) {
+        st.osState.notifClearing = 1
+        st.requestRender()
+      }
+    })
+  }
+}
+
+fn renderLockSecurityChallenge(lkMid, th, rg) {
+  // ACTIVE SECURITY CHALLENGE CARD (PIN / PASSWORD / PATTERN)
+  let chCard = ui.box(lkMid, {
+    layout: "col", align: "center", gap: 12, pad: 20, w: 300,
+    bg: th.surface, border: th.accentBorder, radius: 26, shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "lk_chal", animFromY: 22, animMs: st.animMs(180), z: 226
+  })
+  if (st.osState.lockMode == "pin") {
+    ui.text(chCard, "ENTER PIN", { size: 11, weight: 700, font: "mono", fg: th.accent2 })
+    let dots = ""
+    let dI = 0
+    while (dI < len(st.osState.lockPinEntry)) { dots = dots + "* "; dI = dI + 1 }
+    if (len(dots) == 0) { dots = "4 to unlimited digits" }
+    let dotPill = ui.box(chCard, { w: "100%", h: 34, layout: "center", bg: "rgba(255,255,255,0.06)", radius: 14 })
+    ui.text(dotPill, dots, { size: 12, weight: 700, font: "mono", fg: st.pick(len(st.osState.lockPinEntry) > 0, th.fg, th.muted) })
+    let kGrid = ui.box(chCard, { layout: "grid", cols: "1fr 1fr 1fr", gap: 8, w: "100%" })
+    for digit in ["1","2","3","4","5","6","7","8","9","<","0","OK"] {
+      let dg = digit
+      kit.mkPill(kGrid, dg, dg == "OK", fn() {
+        st.osState.lockError = ""
+        if (dg == "<") {
+          if (len(st.osState.lockPinEntry) > 0) {
+            st.osState.lockPinEntry = slice(st.osState.lockPinEntry, 0, len(st.osState.lockPinEntry) - 1)
+          }
+        } else if (dg == "OK") {
+          if (st.osState.lockoutSecs > 0) {
+            st.osState.lockPinEntry = ""; st.osState.lockError = "Locked out (" + to_str(st.osState.lockoutSecs) + "s)"
+          } else if (sec.verifyLockSecret(st.osState.lockPinEntry) == 1) {
+            st.osState.locked = 0; st.osState.lockChallengeOpen = 0; st.osState.lockPinEntry = ""; st.osState.lockError = ""; st.osState.lockFailedAttempts = 0
+          } else {
+            st.osState.lockPinEntry = ""
+            st.osState.lockFailedAttempts = st.osState.lockFailedAttempts + 1
+            if (st.osState.lockMaxAttempts > 0 && st.osState.lockFailedAttempts >= st.osState.lockMaxAttempts) {
+              st.osState.lockoutSecs = 30; st.osState.lockFailedAttempts = 0
+              st.osState.lockError = "Too many attempts — wait 30s"
+            } else { st.osState.lockError = "Incorrect PIN" }
+          }
+        } else {
+          st.osState.lockPinEntry = st.osState.lockPinEntry + dg
+          if (st.osState.lockAutoSubmit == 1 && st.osState.lockPinLen > 0 && len(st.osState.lockPinEntry) == st.osState.lockPinLen) {
+            if (sec.verifyLockSecret(st.osState.lockPinEntry) == 1) {
+              st.osState.locked = 0; st.osState.lockChallengeOpen = 0; st.osState.lockPinEntry = ""; st.osState.lockError = ""
+            } else {
+              st.osState.lockPinEntry = ""; st.osState.lockError = "Incorrect PIN"
+            }
+          }
+        }
+        st.requestRender()
+      })
+    }
+  } else if (st.osState.lockMode == "password") {
+    ui.text(chCard, "ENTER PASSWORD", { size: 11, weight: 700, font: "mono", fg: th.accent2 })
+    let pwPill = ui.box(chCard, {
+      w: "100%", h: 42, pad: "0 12", layout: "row", align: "center", justify: "space-between",
+      bg: "rgba(255,255,255,0.07)", border: th.accentBorder, radius: 21, noHoverBorder: 1
+    })
+    let pwInp = ui.input(pwPill, {
+      w: 196, h: 30, value: st.osState.lockPassEntry, placeholder: "Type password...",
+      bg: "rgba(0,0,0,0)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+    })
+    ui.on(pwInp, "change", fn(val) { st.osState.lockPassEntry = to_str(val) })
+    ui.on(pwInp, "enter", fn(val) {
+      let v = to_str(val)
+      if (sec.verifyLockSecret(v) == 1) {
+        st.osState.locked = 0; st.osState.lockChallengeOpen = 0; st.osState.lockPassEntry = ""; st.osState.lockError = ""
+      } else {
+        st.osState.lockPassEntry = ""; st.osState.lockError = "Incorrect password"
+      }
+      st.requestRender()
+    })
+    kit.mkPill(chCard, "UNLOCK", 1, fn() {
+      if (st.osState.lockoutSecs > 0) {
+        st.osState.lockPassEntry = ""; st.osState.lockError = "Locked out (" + to_str(st.osState.lockoutSecs) + "s)"
+      } else if (sec.verifyLockSecret(st.osState.lockPassEntry) == 1) {
+        st.osState.locked = 0; st.osState.lockChallengeOpen = 0; st.osState.lockPassEntry = ""; st.osState.lockError = ""; st.osState.lockFailedAttempts = 0
+      } else {
+        st.osState.lockPassEntry = ""
+        st.osState.lockFailedAttempts = st.osState.lockFailedAttempts + 1
+        if (st.osState.lockMaxAttempts > 0 && st.osState.lockFailedAttempts >= st.osState.lockMaxAttempts) {
+          st.osState.lockoutSecs = 30; st.osState.lockFailedAttempts = 0
+          st.osState.lockError = "Too many attempts — wait 30s"
+        } else { st.osState.lockError = "Incorrect password" }
+      }
+      st.requestRender()
+    })
+  } else if (st.osState.lockMode == "pattern") {
+    let pn = st.osState.lockPatternN
+    ui.text(chCard, "DRAW " + to_str(pn) + "x" + to_str(pn) + " PATTERN", { size: 11, weight: 700, font: "mono", fg: th.accent2 })
+    let pGrid = ui.box(chCard, {
+      w: 224, h: 224, radius: 20, bg: "rgba(255,255,255,0.04)", border: th.border,
+      patternGrid: 1, patternN: pn, patternHideTrail: st.osState.lockHidePattern,
+      patternAccent: th.accent, patternDotColor: "rgba(255,255,255,0.42)", noHoverBorder: 1, z: 228
+    })
+    ui.on(pGrid, "pattern_end", fn(ev) {
+      let pat = to_str(ev.pattern)
+      if (ev.count < 4) {
+        st.osState.lockError = "Connect at least 4 dots"
+      } else if (sec.verifyLockSecret(pat) == 1) {
+        st.osState.locked = 0; st.osState.lockChallengeOpen = 0; st.osState.lockError = ""
+      } else {
+        st.osState.lockError = "Incorrect pattern"
+      }
+      st.requestRender()
+    })
+  }
+  if (len(st.osState.lockError) > 0) {
+    ui.text(chCard, st.osState.lockError, { size: 10.5, weight: 700, fg: "#FF6B6B" })
+  }
+  kit.mkPill(chCard, "Back", 0, fn() {
+    st.osState.lockChallengeOpen = 0; st.osState.lockPinEntry = ""; st.osState.lockPassEntry = ""; st.osState.lockError = ""
+    st.requestRender()
+  })
+}
+
+fn renderLockScreenOverlay(desktopRoot, th, sw, sh, rg, hasLiveWp) {
+  if (st.osState.locked != 1) { return }
+  let tNow = sys.time()
+  let hasSec = (st.osState.lockMode != "none" && len(st.osState.lockHash) > 0)
+  let showChal = (hasSec && st.osState.lockChallengeOpen == 1)
+
+  let lockOv = ui.box(desktopRoot, {
+    pos: "fixed", x: 0, y: 0, w: sw, h: sh, pad: 44,
+    layout: "col", justify: "space-between", align: "center",
+    bg: st.pick(hasLiveWp, "rgba(6,8,12,0.52)", th.desktopBg),
+    slideUpCurtain: st.pick(!showChal, 1, 0),
+    noHoverBorder: 1,
+    z: 220
+  })
+
+  // Swipe-up-anywhere: unlocks directly if Swipe Only, or opens Security Challenge if PIN/Password/Pattern is set
+  if (!showChal) {
+    ui.draggable(lockOv, {
+      bounds: { x: 0, y: -sh, w: sw, h: sh * 2 },
+      onClick: fn() {
+        if (hasSec) {
+          st.osState.lockChallengeOpen = 1
+          st.osState.lockError = ""
+          st.requestRender()
+        }
+      },
+      onEnd: fn(ev) {
+        if (ev.dy < -55) {
+          if (hasSec) {
+            st.osState.lockChallengeOpen = 1
+            st.osState.lockError = ""
+          } else {
+            st.osState.locked = 0
+          }
+        }
+        st.requestRender()
+      }
+    })
+  }
+
+  // Top: Clean Standard 12-Hour Clock + Date
+  let lkTop = ui.box(lockOv, { layout: "col", align: "center", gap: 6, pad: "18 0 0 0", pointerEvents: "none" })
+  ui.text(lkTop, st.formatClock(tNow), { size: st.pick(showChal, 42, 62), weight: 700, fg: th.fg })
+  ui.text(lkTop, st.formatDate(tNow) + "  |  " + st.osState.accountName, { size: 12.5, font: "mono", fg: th.muted })
+
+  // Center: Either Interactive Notifications (when waiting) OR Full Security Challenge (PIN / Password / 3x3-5x5 Pattern)
+  let lkMid = ui.box(lockOv, { layout: "col", gap: 12, align: "center", justify: "center", pad: "14 0 0 0" })
+
+  if (!showChal) {
+    renderLockNotifications(lkMid, th, sw, sh, rg, hasSec)
+  } else {
+    renderLockSecurityChallenge(lkMid, th, rg)
+  }
+
+  // Bottom: Pinned cleanly at the very bottom of lockOv with cursor-reactive orange glass glow
+  let lkBot = ui.box(lockOv, {
+    pos: "absolute", x: math.floor(sw / 2) - 140, y: sh - 74, w: 280,
+    layout: "col", align: "center", gap: 8, pointerEvents: "none"
+  })
+  if (!showChal) {
+    let hintPill = ui.box(lkBot, {
+      pad: "7 18", layout: "center",
+      bg: "rgba(255,255,255,0.06)", border: "rgba(255,255,255,0.16)",
+      radius: 14, reactiveGlow: rg
+    })
+    ui.text(hintPill, st.pick(hasSec, "Swipe up to unlock", "Swipe up anywhere to unlock"), { size: 11, fg: "rgba(245,245,247,0.68)" })
+    ui.box(lkBot, { w: 120, h: 4, bg: "rgba(255,255,255,0.32)", radius: 2, reactiveGlow: rg })
+  }
+}
+
+fn collectDrawerApps() {
+  // Collect ONLY installed apps & .poly executables (zero raw folders/system files)
+  let allApps = []
+  let seenIds = {}
+  for tl in st.osState.tiles {
+    if (tl.kind == "folder" && tl.items != null) {
+      for sub in tl.items {
+        if (seenIds[sub.id] == null) {
+          seenIds[sub.id] = 1
+          push(allApps, { id: sub.id, title: sub.title, icon: sub.icon })
+        }
+      }
+    } else if (seenIds[tl.id] == null) {
+      seenIds[tl.id] = 1
+      push(allApps, { id: tl.id, title: tl.title, icon: tl.icon })
+    }
+  }
+  let userApps = sys.fs.list("apps")
+  if (userApps != null) {
+    for ua in userApps {
+      let uname = to_str(ua.name)
+      if (to_str(ua.type) != "dir" && str.ends(str.lower(uname), ".poly") == 1) {
+        let uid = slice(uname, 0, len(uname) - 5)
+        if (seenIds[uid] == null) {
+          seenIds[uid] = 1
+          push(allApps, { id: uid, title: uid, icon: "core" })
+        }
+      }
+    }
+  }
+  return allApps
+}
+
+fn renderDrawerContextMenu(ov, th, sw, sh, rg) {
+  // Right-click App Drawer Context Menu (Open | Add to Home | Pin to Taskbar | App Info)
+  if (st.osState.drawerCtxApp != null) {
+    let ca = st.osState.drawerCtxApp
+    let cx = math.min(sw - 210, math.max(12, ca.x))
+    let cy = math.min(sh - 190, math.max(12, ca.y))
+    let cMenu = ui.box(ov, {
+      pos: "fixed", x: cx, y: cy, w: 196, pad: 10,
+      layout: "col", gap: 6, bg: th.surface, border: th.accentBorder, radius: 18,
+      shadow: 2, glow: th.glow, reactiveGlow: rg, z: 175
+    })
+    ui.text(cMenu, str.upper(ca.title), { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+    kit.mkPill(cMenu, "Open App", 1, fn() {
+      st.osState.drawerCtxApp = null; st.osState.drawer = "none"; wm.openApp(ca.id)
+    })
+    kit.mkPill(cMenu, "Add to Home Screen", 0, fn() {
+      st.osState.drawerCtxApp = null; st.osState.drawer = "none"; wm.addAppToHome(ca.id, ca.title, ca.icon)
+    })
+    let pinTile = wm.findTile(ca.id)
+    let isPinned = st.pick(pinTile != null && pinTile.pinned == 1, 1, 0)
+    kit.mkPill(cMenu, st.pick(isPinned == 1, "Unpin from Taskbar", "Pin to Taskbar"), 0, fn() {
+      if (pinTile != null) {
+        pinTile.pinned = st.pick(pinTile.pinned == 1, 0, 1)
+      } else {
+        wm.addAppToHome(ca.id, ca.title, ca.icon)
+        let nt = wm.findTile(ca.id)
+        if (nt != null) { nt.pinned = 1 }
+      }
+      st.osState.drawerCtxApp = null; st.saveOsState(); st.requestRender()
+    })
+    kit.mkPill(cMenu, "App Info", 0, fn() {
+      st.osState.drawerCtxApp = null
+      st.pushNote(ca.title + " // App Info", "ID: " + ca.id + " | Pure .poly executable")
+      st.requestRender()
+    })
+  }
+}
+
+fn renderFilesDrawerOverlay(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // FULL-CANVAS FRAMELESS POLYON APP DRAWER
+  // Zero Desktop Icon Bleed | Clean 62x62 Squircle Hover | Borderless Search Input
+  // ==========================================================================
+  if (st.osState.drawer != "files") { return }
+
+  let ov = ui.box(desktopRoot, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    bg: st.pick(st.osState.wallpaperShader != "off", "rgba(7,8,13,0.78)", th.desktopBg),
+    noHoverBorder: 1,
+    animKey: "drawer_files", animFromY: 44, animMs: st.animMs(195), z: 164
+  })
+  // Click anywhere on open background to close App Drawer
+  ui.on(ov, "click", fn() {
+    st.osState.drawer = "none"
+    st.requestRender()
+  })
+
+  let allApps = collectDrawerApps()
+
+  let q = str.lower(str.trim(st.osState.filesSearch))
+  let filtered = []
+  for ap in allApps {
+    if (len(q) == 0 || str.contains(str.lower(ap.title), q) == 1) {
+      push(filtered, ap)
+    }
+  }
+
+  let cols = 8
+  let perPage = 40
+  let totalPages = math.max(1, math.ceil(len(filtered) / perPage))
+  if (st.osState.filesPage < 0) { st.osState.filesPage = 0 }
+  if (st.osState.filesPage >= totalPages) { st.osState.filesPage = totalPages - 1 }
+  let startIdx = st.osState.filesPage * perPage
+  let endIdx = math.min(len(filtered), startIdx + perPage)
+
+  // Explicit 8-column squircle icon grid (no stretched grid cell boxes, no tall hover outline!)
+  let gridW = math.min(1024, sw - 96)
+  let gridX = math.floor((sw - gridW) / 2)
+  let gridY = 58
+  let cellW = math.floor(gridW / cols)
+  let cellH = 104
+
+  if (len(filtered) == 0) {
+    let emp = ui.box(ov, {
+      pos: "fixed", x: math.floor(sw / 2) - 140, y: math.floor(sh / 2) - 24, w: 280, h: 48,
+      layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1, z: 166
+    })
+    ui.text(emp, "No matching apps", { size: 13, fg: th.muted })
+  } else {
+    let idx = startIdx
+    while (idx < endIdx) {
+      let ap = filtered[idx]
+      let aid = ap.id
+      let localIdx = idx - startIdx
+      let c = localIdx - math.floor(localIdx / cols) * cols
+      let r = math.floor(localIdx / cols)
+      let ax = gridX + c * cellW
+      let ay = gridY + r * cellH
+
+      let appItem = ui.box(ov, {
+        pos: "fixed", x: ax, y: ay, w: cellW, h: cellH,
+        layout: "col", align: "center", justify: "center", gap: 8,
+        bg: "rgba(0,0,0,0)", noHoverBorder: 1, z: 166
+      })
+      let squircle = ui.box(appItem, {
+        w: 62, h: 62, layout: "center",
+        bg: th.cardBg, border: th.accentBorder, radius: 22,
+        shadow: 1, glow: th.glow, reactiveGlow: rg
+      })
+      ui.icon(squircle, ap.icon, { w: 28, h: 28, fg: th.accent })
+      ui.text(appItem, ap.title, { size: 11.5, weight: 600, fg: th.fg, nowrap: 1 })
+      let aTitle = ap.title
+      let aIcon = ap.icon
+      ui.on(squircle, "contextmenu", fn(ev) {
+        st.osState.drawerCtxApp = { id: aid, title: aTitle, icon: aIcon, x: ev.x, y: ev.y }
+        st.requestRender()
+      })
+      ui.draggable(squircle, {
+        bounds: { x: 0, y: 0, w: sw, h: sh },
+        onClick: fn() {
+          st.osState.drawerCtxApp = null
+          st.osState.drawer = "none"
+          wm.openApp(aid)
+        },
+        onEnd: fn(ev) {
+          if (math.hypot(ev.dx, ev.dy) > 60) {
+            st.osState.drawerCtxApp = null
+            st.osState.drawer = "none"
+            wm.addAppToHome(aid, aTitle, aIcon)
+          }
+        }
+      })
+      idx = idx + 1
+    }
+  }
+
+  // Minimalist Floating Page Dots (no pill container, no arrows — just clean dots!)
+  let dotsBar = ui.box(ov, {
+    pos: "fixed", x: math.floor(sw / 2) - 60, y: sh - 114, w: 120, h: 20,
+    layout: "row", align: "center", justify: "center", gap: 10,
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1, z: 166
+  })
+  let pd = 0
+  while (pd < totalPages) {
+    let targetPd = pd
+    let isCur = (st.osState.filesPage == targetPd)
+    let dot = ui.box(dotsBar, {
+      w: st.pick(isCur, 8, 6), h: st.pick(isCur, 8, 6), radius: 4,
+      bg: st.pick(isCur, th.accent, "rgba(255,255,255,0.38)"),
+      glow: st.pick(isCur, th.glow, ""), noHoverBorder: 1
+    })
+    ui.on(dot, "click", fn() { st.osState.filesPage = targetPd; st.requestRender() })
+    pd = pd + 1
+  }
+
+  // Sleek Floating Bottom Search Pill (Search icon left | Borderless Search input | Mic / Clear right)
+  let srchW = math.min(360, sw - 64)
+  let srchBar = ui.box(ov, {
+    pos: "fixed", x: math.floor((sw - srchW) / 2), y: sh - 78, w: srchW, h: 46,
+    layout: "row", align: "center", justify: "space-between", gap: 10, pad: "0 16",
+    bg: "rgba(10,12,18,0.94)", border: th.accentBorder, radius: 23,
+    shadow: 2, glow: th.glow, reactiveGlow: rg, noHoverBorder: 1, z: 167
+  })
+  ui.icon(srchBar, "search", { w: 17, h: 17, fg: th.accent })
+  let srchInp = ui.input(srchBar, {
+    w: srchW - 92, h: 32, value: st.osState.filesSearch,
+    placeholder: "Search apps...", bg: "rgba(0,0,0,0)", fg: th.fg,
+    border: "none", noFocusRing: 1, noHoverBorder: 1
+  })
+  ui.on(srchInp, "change", fn(val) { st.osState.filesSearch = to_str(val); st.osState.filesPage = 0; st.requestRender() })
+  let rightIco = ui.box(srchBar, { w: 26, h: 26, layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  if (len(st.osState.filesSearch) > 0) {
+    ui.text(rightIco, "X", { size: 11, weight: 700, font: "mono", fg: th.accent })
+    ui.on(rightIco, "click", fn() { st.osState.filesSearch = ""; st.osState.filesPage = 0; st.requestRender() })
+  } else {
+    ui.icon(rightIco, "mic", { w: 16, h: 16, fg: th.accent })
+    ui.on(rightIco, "click", fn() { st.osState.drawer = "ai"; st.requestRender() })
+  }
+
+  renderDrawerContextMenu(ov, th, sw, sh, rg)
+}
+
+fn renderHomePageDots(desktopRoot, th, sw, sh, rg) {
+  // Minimalist floating Home Screen page dots (AUTO-HIDDEN when only 1 page exists!)
+  let maxPage = 0
+  for tl in st.osState.tiles {
+    if (tl.page > maxPage) { maxPage = tl.page }
+  }
+  if (st.osState.page > maxPage) { maxPage = st.osState.page }
+  if (maxPage < 1) { return }
+
+  let totalP = maxPage + 1
+  let barW = math.max(120, totalP * 22 + 64)
+  let bar = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor((sw - barW) / 2), y: sh - 44, w: barW, h: 24,
+    layout: "row", align: "center", justify: "center", gap: 10,
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1, z: 90
+  })
+  let prevB = ui.box(bar, { w: 20, h: 20, layout: "center", radius: 10, bg: "rgba(255,255,255,0.06)", reactiveGlow: rg })
+  ui.text(prevB, "<", { size: 10, weight: 700, fg: th.muted })
+  ui.on(prevB, "click", fn() {
+    st.osState.page = (st.osState.page - 1 + totalP) % totalP
+    st.requestRender()
+  })
+  let p = 0
+  while (p < totalP) {
+    let tp = p
+    let isCur = (st.osState.page == tp)
+    let dot = ui.box(bar, {
+      w: st.pick(isCur, 8, 6), h: st.pick(isCur, 8, 6), radius: 4,
+      bg: st.pick(isCur, th.accent, "rgba(255,255,255,0.36)"),
+      glow: st.pick(isCur, th.glow, ""), noHoverBorder: 1
+    })
+    ui.on(dot, "click", fn() { st.osState.page = tp; st.requestRender() })
+    p = p + 1
+  }
+  let nextB = ui.box(bar, { w: 20, h: 20, layout: "center", radius: 10, bg: "rgba(255,255,255,0.06)", reactiveGlow: rg })
+  ui.text(nextB, ">", { size: 10, weight: 700, fg: th.muted })
+  ui.on(nextB, "click", fn() {
+    st.osState.page = (st.osState.page + 1) % totalP
+    st.requestRender()
+  })
+}
+
+fn renderToastBanner(desktopRoot, th, sw, sh, rg) {
+  if (st.osState.toast == null || st.osState.toastEnabled != 1 || st.osState.perfMode == "DND" || st.isGameModeSuppressing() == 1) { return }
+  let tw = math.min(360, sw - 48)
+  let tSeq = st.osState.toastSeq
+  let toastBox = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor((sw - tw) / 2), y: 20, w: tw, pad: "11 16",
+    layout: "col", gap: 3, bg: th.surface, border: th.accentBorder, radius: 18,
+    shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "toast_auto_" + to_str(tSeq), animToY: -86, animDelayMs: math.max(1000, st.osState.toastDurationSec * 1000), animMs: st.animMs(260), animEndEvent: 1,
+    z: 210
+  })
+  ui.text(toastBox, st.osState.toast.title, { size: 11, weight: 700, fg: th.accent2 })
+  ui.text(toastBox, st.osState.toast.body, { size: 10.5, fg: th.fg })
+  ui.on(toastBox, "change", fn() {
+    st.osState.toast = null
+    st.requestRender()
+  })
+  ui.on(toastBox, "click", fn() {
+    st.osState.toast = null
+    st.osState.drawer = "notify"
+    st.osState.unreadAlerts = 0
+    st.requestRender()
+  })
+}

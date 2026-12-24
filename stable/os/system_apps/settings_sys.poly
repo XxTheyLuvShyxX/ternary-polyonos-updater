@@ -1,0 +1,411 @@
+//@POLYON_SYSTEM_MODULE
+//@HIDDEN: 1
+//@NAME: Settings System Categories
+//@AUTHOR: POLYON Core
+//@DESC: POLYON Display, Sound, Notifications & Focus, Power & Snapshots, Storage & System Care, and Desktop & Multitasking
+
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+import "system/wm.poly" as wm
+import "system_apps/settings_kit.poly" as sk
+
+// ============================================================================
+// 1. DISPLAY & MONITORS (3 Sub-Tabs)
+// ============================================================================
+fn renderCatDisplay(p, th, rg, hwLive, scr) {
+  let gpuI = sys.gpu.info()
+  sk.mkHeroCard(p, th, rg, "sun", "Display & monitors",
+    to_str(gpuI.resolution) + "  ·  Scale " + to_str(st.osState.uiScale) + "%  ·  " + to_str(st.osState.frameCap) + " Hz Cap",
+    "OPENGL 3.3", 1)
+  let tab = sk.mkSubTabs(p, th, "display", "monitors", [
+    { id: "monitors", label: "Monitors & Scale" },
+    { id: "color",    label: "Color & Night Light" },
+    { id: "comp",     label: "Compositor & GPU" }
+  ])
+  if (tab == "monitors") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c1, th, "Display Topology & Resolution")
+    let monPrev = ui.box(c1, {
+      w: "100%", h: 72, radius: 14, layout: "center",
+      bg: "rgba(255,255,255,0.03)", border: th.accentBorder
+    })
+    let monTile = ui.box(monPrev, {
+      w: 120, h: 52, radius: 10, layout: "col", align: "center", justify: "center", gap: 2,
+      bg: th.accentSoft, border: th.accentBorder
+    })
+    ui.text(monTile, "DISPLAY 1", { size: 10.5, weight: 700, font: "mono", fg: th.accent2 })
+    ui.text(monTile, to_str(scr.w) + "x" + to_str(scr.h), { size: 9.2, font: "mono", fg: th.fg })
+
+    let curRes = to_str(sys.nvram.get("hw_vmRes"))
+    if (len(curRes) == 0 || curRes == "null") { curRes = to_str(gpuI.resMode) }
+    sk.mkPillsRow(c1, th, "VM Monitor Resolution", "Synced live with BIOS Display Engine", [
+      { v: "720p", l: "720p HD" }, { v: "1080p", l: "1080p FHD" },
+      { v: "4k", l: "4K UHD" }, { v: "auto", l: "Free Window" }
+    ], curRes, fn(v) {
+      sys.gpu.set_res(v); sys.nvram.set("hw_vmRes", v)
+      st.logEvent("DISPLAY", "Resolution changed to " + v); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Scale & Layout", "Resize apps, text, and shell surfaces", [
+      { v: 90, l: "Compact (90%)" }, { v: 100, l: "Default (100%)" }, { v: 115, l: "Large (115%)" }
+    ], st.osState.uiScale, fn(v) { st.osState.uiScale = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Display Orientation", "Logical screen rotation", [
+      { v: "landscape", l: "Landscape" }, { v: "portrait", l: "Portrait" }, { v: "landscape_flip", l: "Flipped" }
+    ], st.osState.displayOrientation, fn(v) { st.osState.displayOrientation = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Refresh Rate / Frame Cap", "Compositor pacing target", [
+      { v: "60", l: "60 Hz VSync" }, { v: "120", l: "120 Hz" }, { v: "Uncapped", l: "Uncapped" }
+    ], st.osState.frameCap, fn(v) {
+      st.osState.frameCap = v; sys.nvram.set("frameCap", v); st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Dynamic Refresh Rate (VRR)", "Adapt frame pacing smoothly to active motion", st.osState.vrrEnabled, fn(v) {
+      st.osState.vrrEnabled = v; st.saveOsState(); st.requestRender()
+    })
+  } else if (tab == "color") {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c2, th, "Brightness & Night Light")
+    sk.mkSliderRow(c2, th, "disp_brt", "Screen Brightness", st.osState.brightness, 15, 100, "%", fn(v) {
+      st.osState.brightness = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Night Light (Warm Blue-Light Filter)", "Apply a warm amber filter across the entire display", st.osState.nightLight, fn(v) {
+      st.osState.nightLight = v; st.saveOsState(); st.requestRender()
+    })
+    if (st.osState.nightLight == 1) {
+      sk.mkSliderRow(c2, th, "nl_warm", "Night Light Strength", st.osState.nightWarmth, 10, 90, "%", fn(v) {
+        st.osState.nightWarmth = v; st.saveOsState(); st.requestRender()
+      })
+    }
+    sk.mkPillsRow(c2, th, "Night Light Schedule", "Automatically activate warm display filter", [
+      { v: "off", l: "Manual" }, { v: "sunset", l: "Sunset to Sunrise" }, { v: "custom", l: "21:00 - 07:00" }
+    ], st.osState.nightLightSchedule, fn(v) { st.osState.nightLightSchedule = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c2, th, "Color Profile", "Display color space & tone mapping", [
+      { v: "srgb", l: "sRGB" }, { v: "p3", l: "Display P3" }, { v: "vivid", l: "Vivid Ternary" }, { v: "contrast", l: "High Contrast" }
+    ], st.osState.colorProfile, fn(v) { st.osState.colorProfile = v; st.saveOsState(); st.requestRender() })
+  } else {
+    let c3 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c3, th, "Window Geometry & GPU Compositor")
+    sk.mkPillsRow(c3, th, "Window Corner Radius", "Applies cleanly to frame, titlebar, body & scrollbar", [
+      { v: 0, l: "Sharp (0)" }, { v: 10, l: "Compact (10)" }, { v: 20, l: "Standard (20)" },
+      { v: 26, l: "Fluid (26)" }, { v: 32, l: "Pill (32)" }
+    ], st.osState.winRadius, fn(v) { st.osState.winRadius = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c3, th, "Window Floating Shadow Depth", "Ambient elevation depth behind floating windows", [
+      { v: 0, l: "Flat (0)" }, { v: 1, l: "Subtle (1)" }, { v: 2, l: "Floating (2)" }
+    ], st.osState.floatDepth, fn(v) { st.osState.floatDepth = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c3, th, "Hardware-Accelerated GPU Scheduling", "Reduce compositor latency via OpenGL 3.3 command queue", st.osState.hwGpuSched, fn(v) {
+      st.osState.hwGpuSched = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "Cursor-Reactive Glass Lighting", "Subtle radial rim glow following your pointer", st.osState.reactiveLighting, fn(v) {
+      st.osState.reactiveLighting = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "HUD Desktop Frame", "Subtle glowing hairline border around the viewport", st.osState.hudGrid, fn(v) {
+      st.osState.hudGrid = v; st.saveOsState(); st.requestRender()
+    })
+  }
+}
+
+// ============================================================================
+// 2. SOUND & AUDIO (3 Sub-Tabs)
+// ============================================================================
+fn renderCatSound(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "volume", "Sound & audio",
+    to_str(st.osState.outputDevice) + "  ·  Master " + to_str(st.osState.volume) + "%  ·  " + to_str(st.osState.sampleRate),
+    st.pick(st.osState.sound == 1, "ACTIVE", "MUTED"), st.osState.sound)
+  let tab = sk.mkSubTabs(p, th, "sound", "output", [
+    { id: "output", label: "Output & Spatial" },
+    { id: "input",  label: "Input & Mic" },
+    { id: "mixer",  label: "Volume Mixer & Chimes" }
+  ])
+  if (tab == "output") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c1, th, "Choose Where to Play Sound", "Active audio output endpoint", [
+      { v: "POLYON DAC (48kHz)", l: "POLYON DAC" },
+      { v: "HDMI / Display Audio", l: "HDMI Audio" },
+      { v: "Headphones (3.5mm)", l: "Headphones" }
+    ], st.osState.outputDevice, fn(v) { st.osState.outputDevice = v; st.saveOsState(); st.requestRender() })
+    sk.mkSliderRow(c1, th, "snd_vol", "Master Volume", st.osState.volume, 0, 100, "%", fn(v) {
+      st.osState.volume = v; st.osState.sound = st.pick(v > 0, 1, 0); st.saveOsState(); st.requestRender()
+    })
+    sk.mkSliderRow(c1, th, "snd_bal", "Left / Right Channel Balance", st.osState.audioBalance, 0, 100, "%", fn(v) {
+      st.osState.audioBalance = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "System Audio Output", "Unmute or mute all OS sound effects and media", st.osState.sound, fn(v) {
+      st.osState.sound = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Mono Audio", "Combine left and right audio channels into one", st.osState.monoAudio, fn(v) {
+      st.osState.monoAudio = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Spatial Sound", "3D positional audio virtualization", [
+      { v: "off", l: "Off" }, { v: "hrtf", l: "POLYON 3D HRTF" }, { v: "studio", l: "Studio Stereo" }
+    ], st.osState.spatialSound, fn(v) { st.osState.spatialSound = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Output Sample Rate", "PCM DAC output quality", [
+      { v: "44.1kHz", l: "44.1 kHz" }, { v: "48kHz", l: "48 kHz Studio" }, { v: "96kHz", l: "96 kHz Hi-Res" }
+    ], st.osState.sampleRate, fn(v) { st.osState.sampleRate = v; st.saveOsState(); st.requestRender() })
+  } else if (tab == "input") {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c2, th, "Choose Input Device", "Active microphone capture endpoint", [
+      { v: "Studio Mic Array", l: "Studio Mic Array" },
+      { v: "USB Headset Mic", l: "USB Headset" },
+      { v: "Line-In Virtual", l: "Line-In" }
+    ], st.osState.inputDevice, fn(v) { st.osState.inputDevice = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c2, th, "Microphone Input", "Allow voice capture for My AI and apps", st.osState.mic, fn(v) {
+      st.osState.mic = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkSliderRow(c2, th, "mic_gain", "Microphone Input Gain", st.osState.micGain, 0, 100, "%", fn(v) {
+      st.osState.micGain = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "AI Noise Suppression & Echo Cancellation", "Filter background fan and keyboard noise", st.osState.noiseSuppression, fn(v) {
+      st.osState.noiseSuppression = v; st.saveOsState(); st.requestRender()
+    })
+  } else {
+    let c3 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c3, th, "System Chimes & Media")
+    sk.mkToggleRow(c3, th, "Notification Sound Chime", "Play subtle chime when new alerts arrive", st.osState.notifSound, fn(v) {
+      st.osState.notifSound = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "Audio Ducking on Alerts", "Temporarily lower media volume during alerts", st.osState.audioDucking, fn(v) {
+      st.osState.audioDucking = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "Startup Chime", "Play subtle ternary chord on OS boot", st.osState.startupChime, fn(v) {
+      st.osState.startupChime = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "Now Playing Video Preview", "Show live video preview in Control Center", st.osState.mediaVideoPreview, fn(v) {
+      st.osState.mediaVideoPreview = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkSectionLbl(c3, th, "Per-App Volume Mixer")
+    if (len(st.osState.windows) == 0) {
+      ui.text(c3, "No active app windows — open an app to tune its individual volume.", { size: 10.2, fg: th.muted })
+    } else {
+      for mw in st.osState.windows {
+        let aid = mw.appId
+        let cv = st.osState.appVolumes[aid]
+        if (cv == null) { cv = st.osState.volume }
+        sk.mkSliderRow(c3, th, "mix_" + aid, mw.title, cv, 0, 100, "%", fn(v) {
+          st.osState.appVolumes[aid] = v; st.saveOsState(); st.requestRender()
+        })
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 3. NOTIFICATIONS & FOCUS (2 Sub-Tabs)
+// ============================================================================
+fn renderCatNotify(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "notify", "Notifications & focus",
+    to_str(len(st.osState.notifications)) + " active alerts  ·  Mode: " + to_str(st.osState.perfMode),
+    st.pick(st.osState.focusActive == 1, "FOCUS ON", st.pick(st.osState.perfMode == "DND", "DND ON", "ACTIVE")), 1)
+  let tab = sk.mkSubTabs(p, th, "notify", "alerts", [
+    { id: "alerts", label: "Notifications & DND" },
+    { id: "focus",  label: "Focus Sessions" }
+  ])
+  if (tab == "alerts") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c1, th, "Do Not Disturb (DND)", "Silence pop-up toast banners and chime alerts", st.osState.perfMode == "DND", fn(v) {
+      st.osState.perfMode = st.pick(v == 1, "DND", "OVERDRIVE")
+      if (v == 1) { st.osState.toast = null }
+      st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Show Toast Pop-up Banners", "Display floating notifications at the top of screen", st.osState.toastEnabled, fn(v) {
+      st.osState.toastEnabled = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Hide Content on Lock Screen", "Mask notification text while PC is locked", st.osState.hideLockNotifs, fn(v) {
+      st.osState.hideLockNotifs = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Auto-DND During Fullscreen Apps", "Automatically silence alerts when an app is maximized", st.osState.dndAutoFullscreen, fn(v) {
+      st.osState.dndAutoFullscreen = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Auto-DND While Gaming / Benchmarking", "Keep GPU sessions distraction-free", st.osState.dndAutoGaming, fn(v) {
+      st.osState.dndAutoGaming = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Toast Banner Duration", "How long pop-up banners stay visible", [
+      { v: 2, l: "2s" }, { v: 4, l: "4s" }, { v: 6, l: "6s" }, { v: 10, l: "10s" }
+    ], st.osState.toastDurationSec, fn(v) { st.osState.toastDurationSec = v; st.saveOsState(); st.requestRender() })
+    let actRow = ui.box(c1, { layout: "row", gap: 8 })
+    kit.mkPill(actRow, "Send Test Alert", 1, fn() { st.pushNote("POLYON Settings", "Live notification test verified.") })
+    kit.mkPill(actRow, "Clear All (" + to_str(len(st.osState.notifications)) + ")", 0, fn() {
+      st.osState.notifications = []; st.osState.unreadAlerts = 0; st.osState.toast = null; st.requestRender()
+    })
+  } else {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c2, th, "POLYON Focus Timer")
+    sk.mkPillsRow(c2, th, "Focus Session Duration", "Set a distraction-free deep work block", [
+      { v: 15, l: "15 min" }, { v: 25, l: "25 min" }, { v: 45, l: "45 min" }, { v: 60, l: "60 min" }
+    ], st.osState.focusMinutes, fn(v) { st.osState.focusMinutes = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c2, th, "Hide Taskbar Badges During Focus", "Suppress unread dots while focusing", st.osState.focusHideBadges, fn(v) {
+      st.osState.focusHideBadges = v; st.saveOsState(); st.requestRender()
+    })
+    kit.mkPill(c2, st.pick(st.osState.focusActive == 1, "End Focus Session", "Start " + to_str(st.osState.focusMinutes) + "-Min Focus Session"), 1, fn() {
+      st.osState.focusActive = st.pick(st.osState.focusActive == 1, 0, 1)
+      if (st.osState.focusActive == 1) {
+        st.osState.perfMode = "DND"
+        st.logEvent("FOCUS", "Started " + to_str(st.osState.focusMinutes) + "m Focus Session")
+      } else {
+        st.osState.perfMode = "OVERDRIVE"
+        st.logEvent("FOCUS", "Ended Focus Session")
+      }
+      st.saveOsState(); st.requestRender()
+    })
+  }
+}
+
+// ============================================================================
+// 4. POWER, BATTERY & SNAPSHOTS (2 Sub-Tabs)
+// ============================================================================
+fn renderCatPower(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "bolt", "Power, snapshots & BIOS",
+    "Active Profile: " + to_str(st.osState.perfMode) + "  ·  " + to_str(len(st.osState.snapshots)) + " saved snapshots",
+    st.osState.perfMode, 1)
+  let tab = sk.mkSubTabs(p, th, "power", "energy", [
+    { id: "energy",    label: "Power & Sleep" },
+    { id: "snapshots", label: "Snapshots & Recovery" }
+  ])
+  if (tab == "energy") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c1, th, "Power Mode", "Balance silicon performance vs thermal efficiency", [
+      { v: "ECO", l: "Best Efficiency (ECO)" }, { v: "BALANCED", l: "Balanced" }, { v: "OVERDRIVE", l: "Best Performance" }
+    ], st.osState.perfMode, fn(v) { st.osState.perfMode = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Auto-Lock Idle Timeout", "Lock session automatically after inactivity", [
+      { v: 0, l: "Never" }, { v: 1, l: "1 min" }, { v: 5, l: "5 min" }, { v: 15, l: "15 min" }, { v: 30, l: "30 min" }
+    ], st.osState.autoLockMins, fn(v) { st.osState.autoLockMins = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Screen Dim Timeout", "Lower display brightness when idle", [
+      { v: 0, l: "Never" }, { v: 5, l: "5 min" }, { v: 10, l: "10 min" }, { v: 20, l: "20 min" }
+    ], st.osState.screenDimMins, fn(v) { st.osState.screenDimMins = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Power Button Default Action", "Action triggered by quick power press", [
+      { v: "lock", l: "Lock Screen" }, { v: "sleep", l: "Sleep" }, { v: "bios", l: "Enter BIOS" }, { v: "poweroff", l: "Shut Down" }
+    ], st.osState.powerBtnAction, fn(v) { st.osState.powerBtnAction = v; st.saveOsState(); st.requestRender() })
+  } else {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c2, th, "System Snapshots & Restore Points")
+    let snapActs = ui.box(c2, { layout: "row", gap: 8 })
+    kit.mkPill(snapActs, "+ Create Snapshot", 1, fn() { st.takeSnapshot("Manual Restore Point"); st.requestRender() })
+    kit.mkPill(snapActs, "Reboot to UEFI BIOS", 0, fn() { sys.bios() })
+    kit.mkPill(snapActs, "Restart OS", 0, fn() { sys.restart() })
+    if (len(st.osState.snapshots) == 0) {
+      ui.text(c2, "No snapshots saved yet — create one before major system edits.", { size: 10.2, fg: th.muted })
+    } else {
+      let si = 0
+      for sn in st.osState.snapshots {
+        let curS = si
+        let sRow = ui.box(c2, {
+          layout: "row", justify: "space-between", align: "center", w: "100%",
+          pad: "6 10", bg: "rgba(255,255,255,0.03)", border: th.border, radius: 10
+        })
+        ui.text(sRow, sn.label + "  ·  " + sn.ts, { size: 10.5, font: "mono", fg: th.fg })
+        kit.mkPill(sRow, "Restore", 0, fn() { st.restoreSnapshot(curS) })
+        si = si + 1
+      }
+    }
+    let cReset = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cReset, th, "Recovery & Factory Reset")
+    if (st.osState.resetConfirmStep == 0) {
+      kit.mkPill(cReset, "Factory Reset NVRAM Defaults", 0, fn() { st.osState.resetConfirmStep = 1; st.requestRender() })
+    } else {
+      ui.text(cReset, "Confirm wiping OS settings in polyon-nvram.pdat?", { size: 10.8, weight: 700, fg: "#FF5C77" })
+      let rRow = ui.box(cReset, { layout: "row", gap: 8 })
+      kit.mkPill(rRow, "Yes, Reset & Restart", 1, fn() {
+        sys.nvram.set("polyon_os_v30", ""); sys.nvram.set("os_state_ext_v29", ""); sys.restart()
+      })
+      kit.mkPill(rRow, "Cancel", 0, fn() { st.osState.resetConfirmStep = 0; st.requestRender() })
+    }
+  }
+}
+
+// ============================================================================
+// 5. STORAGE & SYSTEM CARE (2 Sub-Tabs)
+// ============================================================================
+fn renderCatStorage(p, th, rg) {
+  let sto = sys.vault.info()
+  sk.mkHeroCard(p, th, rg, "clip", "Storage & system care",
+    "Virtual C:\\ Sandbox (250 GB NVMe)  ·  " + to_str(sto.uniqueBlocks) + " .d2v dedup blocks",
+    "HEALTHY", 1)
+  let tab = sk.mkSubTabs(p, th, "storage", "cleanup", [
+    { id: "cleanup",   label: "Storage Sense & Cleanup" },
+    { id: "locations", label: "Save Locations & .d2v" }
+  ])
+  if (tab == "cleanup") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c1, th, "Storage Sense (Automatic Cleanup)")
+    sk.mkToggleRow(c1, th, "Storage Sense", "Automatically free up space by cleaning temporary sandbox files", st.osState.storageSense, fn(v) {
+      st.osState.storageSense = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Run Storage Sense", "Automatic cleanup cadence", [
+      { v: "daily", l: "Every Day" }, { v: "weekly", l: "Every Week" }, { v: "monthly", l: "Every Month" }
+    ], st.osState.storageSenseFreq, fn(v) { st.osState.storageSenseFreq = v; st.saveOsState(); st.requestRender() })
+    let clRow = ui.box(c1, { layout: "row", gap: 8 })
+    kit.mkPill(clRow, "Run Storage Sense Now", 1, fn() {
+      st.osState.clipItems = []; st.saveClipboard()
+      st.pushNote("Storage Sense", "Cleaned temporary cache & clipboard ring."); st.requestRender()
+    })
+    kit.mkPill(clRow, "Verify .d2v Vault", 0, fn() {
+      let dr = sys.vault.dedup_test()
+      st.pushNote(".d2v Vault Verified", to_str(dr.uniqueBlocks) + " unique blocks (" + to_str(dr.savedBytes) + "B saved).")
+    })
+    sk.mkInfoRow(c1, th, "DMA Reads / Writes", to_str(sto.dmaReads) + "R / " + to_str(sto.dmaWrites) + "W", 0)
+    sk.mkInfoRow(c1, th, "Deduplication Savings", to_str(sto.dedupSavedBytes) + " bytes", 1)
+    sk.mkInfoRow(c1, th, "Quarantine Vault Items", to_str(len(st.osState.quarantineItems)), 0)
+  } else {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(c2, th, "Default Virtual C:\\ Save Locations")
+    sk.mkInfoRow(c2, th, "Documents Folder", "C:\\" + to_str(st.osState.saveLocations.docs) + "\\", 0)
+    sk.mkInfoRow(c2, th, "Downloads Folder", "C:\\" + to_str(st.osState.saveLocations.downloads) + "\\", 0)
+    sk.mkInfoRow(c2, th, "Quick Snips Folder", "C:\\" + to_str(st.osState.saveLocations.snips) + "\\", 0)
+    sk.mkInfoRow(c2, th, "Quarantine Vault", "C:\\" + to_str(st.osState.saveLocations.quarantine) + "\\", 1)
+    kit.mkPill(c2, "Open Virtual C:\\ in Files", 1, fn() { st.osState.filesDir = ""; wm.openApp("files") })
+  }
+}
+
+// ============================================================================
+// 6. DESKTOP & MULTITASKING (2 Sub-Tabs)
+// ============================================================================
+fn renderCatHome(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "files", "Desktop & multitasking",
+    to_str(st.osState.workspaceCount) + " Workspaces  ·  Taskbar: " + str.upper(st.osState.dockMode) + " (" + str.upper(st.osState.dockEdge) + ")",
+    "SNAP READY", 1)
+  let tab = sk.mkSubTabs(p, th, "home", "snap", [
+    { id: "snap",    label: "Snap & Workspaces" },
+    { id: "taskbar", label: "Taskbar & Home Grid" }
+  ])
+  if (tab == "snap") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c1, th, "Snap Layouts (6-Zone Grid)", "Drag windows to edges/corners or click # for Snap Layouts", st.osState.snapMaster, fn(v) {
+      st.osState.snapMaster = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Snap Assist Suggestions", "Suggest another open window to fill remaining empty zones", st.osState.snapAssistOn, fn(v) {
+      st.osState.snapAssistOn = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Double-Click Titlebar to Maximize", "Toggle fullscreen maximize on titlebar double-click", st.osState.dblClickMax, fn(v) {
+      st.osState.dblClickMax = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Title Bar Window Shake", "Minimize all other windows when shaking active titlebar", st.osState.windowShakeMin, fn(v) {
+      st.osState.windowShakeMin = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Virtual Workspaces", "Active desktop spaces in App Switcher", [
+      { v: 1, l: "1" }, { v: 2, l: "2" }, { v: 3, l: "3" }, { v: 4, l: "4" }, { v: 5, l: "5" }
+    ], st.osState.workspaceCount, fn(v) {
+      st.osState.workspaceCount = v
+      if (st.osState.activeWorkspace > v) { st.osState.activeWorkspace = v }
+      st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "App Switcher Scope", "Which windows appear in the bottom carousel", [
+      { v: "active", l: "Active Workspace Only" }, { v: "all", l: "All Workspaces" }
+    ], st.osState.altTabScope, fn(v) { st.osState.altTabScope = v; st.saveOsState(); st.requestRender() })
+  } else {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c2, th, "Taskbar Visibility Mode", "Auto-hide glass edge handle or always pinned", [
+      { v: "autohide", l: "Auto-Hide Glass" }, { v: "permanent", l: "Always Visible" }
+    ], st.osState.dockMode, fn(v) { st.osState.dockMode = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c2, th, "Show Clock & Date on Taskbar", "Display live clock pill inside the dock", st.osState.showTaskbarClock, fn(v) {
+      st.osState.showTaskbarClock = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Show Desktop Toggle Button", "Quickly minimize or restore all windows", st.osState.showDesktopBtn, fn(v) {
+      st.osState.showDesktopBtn = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Show App Badges on Taskbar", "Display unread notification indicators", st.osState.showTaskbarBadges, fn(v) {
+      st.osState.showTaskbarBadges = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Desktop Marquee Multi-Select", "Drag a selection box on the desktop to move multiple icons", st.osState.marqueeEnabled, fn(v) {
+      st.osState.marqueeEnabled = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Always Show Edge Handles", "Keep edge handles visible without hovering nearby", st.osState.edgeAlwaysVisible, fn(v) {
+      st.osState.edgeAlwaysVisible = v; st.saveOsState(); st.requestRender()
+    })
+  }
+}

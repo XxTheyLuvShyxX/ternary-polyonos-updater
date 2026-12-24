@@ -1,0 +1,539 @@
+//@POLYON_APP
+//@NAME: POLYON Update Engine
+//@AUTHOR: POLYON Core
+//@DESC: Live delta manifest checker, SHA-256 staging, Active Hours scheduler, notification reminders, permission prompts & atomic rollback
+//@HIDDEN: 1
+
+import "system/state.poly" as st
+
+fn currentHour24() {
+  let t = sys.time()
+  let parts = str.split(to_str(t.time24), ":")
+  if (len(parts) > 0) {
+    return math.floor(to_num(parts[0]))
+  }
+  return 12
+}
+
+fn fmtHour(h) {
+  let hr = math.floor(to_num(h))
+  if (hr < 0) { return "Off" }
+  let mod = hr % 24
+  if (mod == 0)  { return "12:00 AM" }
+  if (mod == 12) { return "12:00 PM" }
+  if (mod < 12)  { return to_str(mod) + ":00 AM" }
+  return to_str(mod - 12) + ":00 PM"
+}
+
+fn isInsideActiveHours() {
+  let nowH = currentHour24()
+  let sH = math.floor(to_num(st.osState.updateActiveStart))
+  let eH = math.floor(to_num(st.osState.updateActiveEnd))
+  if (sH == eH) { return 0 }
+  if (sH < eH) {
+    return st.pick(nowH >= sH && nowH < eH, 1, 0)
+  }
+  // Wrap-around (e.g. 22:00 -> 06:00)
+  return st.pick(nowH >= sH || nowH < eH, 1, 0)
+}
+
+fn loadHistory() {
+  let raw = sys.fs.read("updates/history.pdat")
+  if (raw != null && len(str.trim(raw)) > 0) {
+    let parsed = json.parse(raw)
+    if (parsed != null && typeof(parsed) == "list") {
+      return parsed
+    }
+  }
+  return [
+    { version: "30.0", title: "POLYON Update Center & Delta Rollback Engine", date: "2026-12-24", status: "Installed" },
+    { version: "29.10", title: "Full-Zone Frosted Snap Assist & Window Preview Cards", date: "2026-12-24", status: "Installed" },
+    { version: "29.9", title: "Top-Center 6-Layout Snap Bar & Live Ghost Preview", date: "2026-12-24", status: "Installed" }
+  ]
+}
+
+fn appendHistory(ver, title, status) {
+  let hist = loadHistory()
+  let t = sys.time()
+  let next = [{ version: to_str(ver), title: to_str(title), date: to_str(t.date) + " " + to_str(t.localTime), status: to_str(status) }]
+  let i = 0
+  while (i < len(hist) && i < 19) {
+    push(next, hist[i])
+    i = i + 1
+  }
+  sys.fs.mkdir("updates")
+  sys.fs.write("updates/history.pdat", json.stringify(next))
+}
+
+fn refreshRollbackMeta() {
+  let raw = sys.fs.read("updates/rollback/meta.pdat")
+  if (raw != null && len(str.trim(raw)) > 0) {
+    let meta = json.parse(raw)
+    if (meta != null && meta.prevVersion != null) {
+      st.osState.rollbackAvailable = 1
+      st.osState.rollbackVersion = to_str(meta.prevVersion)
+      return meta
+    }
+  }
+  st.osState.rollbackAvailable = 0
+  st.osState.rollbackVersion = ""
+  return null
+}
+
+fn requestPermissionPrompt() {
+  if (st.osState.updatePending == null) {
+    st.pushNote("POLYON Update", "No pending update is ready to install.")
+    return 0
+  }
+  let p = st.osState.updatePending
+  st.osState.updatePrompt = {
+    version: p.version,
+    title: p.title,
+    notes: p.notes,
+    changedCount: p.changedCount,
+    staged: p.staged,
+    insideActive: isInsideActiveHours()
+  }
+  st.requestRender()
+  return 1
+}
+
+fn stagePendingUpdate() {
+  let p = st.osState.updatePending
+  if (p == null || p.files == null || len(p.files) == 0) {
+    st.osState.updateStatusMsg = "Nothing to stage."
+    st.requestRender()
+    return 0
+  }
+  sys.fs.mkdir("updates/staging")
+  let verified = 0
+  let failed = 0
+  let updatedFiles = []
+  for f in p.files {
+    let fPath = to_str(f.path)
+    let expectedHash = str.lower(str.trim(to_str(f.sha256)))
+    let stageRel = "updates/staging/" + fPath
+    let content = null
+
+    if (f.url != null && (str.starts(to_str(f.url), "http://") == 1 || str.starts(to_str(f.url), "https://") == 1)) {
+      let res = http.get(to_str(f.url))
+      if (res != null && res.ok == 1) {
+        content = to_str(res.body)
+      }
+    } else {
+      // Local staged file (e.g. offline feed or delta test)
+      content = sys.fs.read(stageRel)
+    }
+
+    if (content == null) {
+      failed = failed + 1
+      push(updatedFiles, { path: fPath, sha256: expectedHash, size: f.size, url: f.url, verified: 0 })
+    } else {
+      let actualHash = str.lower(crypto.sha256(content))
+      if (len(expectedHash) > 0 && actualHash != expectedHash) {
+        failed = failed + 1
+        push(updatedFiles, { path: fPath, sha256: expectedHash, size: f.size, url: f.url, verified: -1 })
+      } else {
+        sys.fs.write(stageRel, content)
+        verified = verified + 1
+        push(updatedFiles, { path: fPath, sha256: actualHash, size: len(content), url: f.url, verified: 1 })
+      }
+    }
+  }
+
+  p.files = updatedFiles
+  if (failed == 0 && verified > 0) {
+    p.staged = 1
+    st.osState.updateStatusMsg = "Staged & SHA-256 verified " + to_str(verified) + " delta module(s)."
+    if (st.osState.updateRemindEnabled == 1) {
+      st.pushNote("POLYON Update Staged", "v" + to_str(p.version) + " verified (" + to_str(verified) + " file(s)). Ready to apply.")
+    }
+    st.requestRender()
+    return 1
+  }
+  p.staged = 0
+  st.osState.updateStatusMsg = "Staging incomplete: " + to_str(failed) + " module(s) failed download or SHA-256 check."
+  st.pushNote("POLYON Update Warning", st.osState.updateStatusMsg)
+  st.requestRender()
+  return 0
+}
+
+fn buildCanonicalPayload(mf) {
+  let out = "POLYON_MANIFEST_V1|" + to_str(mf.version) + "|" + to_str(mf.channel) + "|" + to_str(mf.date) + "|" + to_str(mf.title) + "|" + to_str(mf.notes)
+  if (mf.files != null) {
+    for f in mf.files {
+      out = out + "|" + to_str(f.path) + ":" + str.lower(str.trim(to_str(f.sha256))) + ":" + to_str(math.floor(to_num(f.size)))
+    }
+  }
+  return out
+}
+
+fn verifyManifestSignature(mf) {
+  let sig = str.lower(str.trim(to_str(st.pick(mf.signature != null, mf.signature, ""))))
+  if (len(sig) == 0) {
+    if (st.osState.updateRequireSig == 1) {
+      st.osState.updateSigStatus = "REJECTED: MISSING SIGNATURE"
+      return -1
+    }
+    st.osState.updateSigStatus = "UNSIGNED (ALLOWED)"
+    return 1
+  }
+  let key = to_str(st.osState.updateSigningKey)
+  if (len(str.trim(key)) == 0) { key = "POLYON-CORE-RELEASE-KEY-V1" }
+  let canonical = buildCanonicalPayload(mf)
+  let ok = crypto.verify_sig(canonical, sig, key)
+  if (ok == 1) {
+    st.osState.updateSigStatus = "HMAC-SHA256 VERIFIED"
+    return 1
+  }
+  st.osState.updateSigStatus = "REJECTED: INVALID SIGNATURE"
+  return -1
+}
+
+fn checkForUpdates(isManual) {
+  let t = sys.time()
+  if (isManual != 1 && st.osState.pauseUpdates != "active") {
+    st.osState.updateStatusMsg = "Automatic checks paused (" + to_str(st.osState.pauseUpdates) + ")."
+    return 0
+  }
+
+  st.osState.lastUpdateCheck = to_str(t.localTime)
+  let feedUrl = str.trim(to_str(st.osState.updateFeedUrl))
+  let rawManifest = null
+  let sourceLabel = "Local Feed (updates/manifest.pdat)"
+
+  if (len(feedUrl) > 0 && (str.starts(feedUrl, "http://") == 1 || str.starts(feedUrl, "https://") == 1)) {
+    sourceLabel = feedUrl
+    let res = http.get(feedUrl)
+    if (res != null && res.ok == 1) {
+      rawManifest = to_str(res.body)
+    } else {
+      let errMsg = st.pick(res != null && res.error != null, to_str(res.error), "HTTP " + to_str(st.pick(res != null, res.status, 0)))
+      st.osState.updateStatusMsg = "Feed unreachable: " + errMsg
+      st.saveOsState()
+      if (isManual == 1) {
+        st.pushNote("POLYON Update", "Could not reach manifest feed (" + errMsg + ").")
+      }
+      st.requestRender()
+      return 0
+    }
+  } else {
+    rawManifest = sys.fs.read("updates/manifest.pdat")
+  }
+
+  if (rawManifest == null || len(str.trim(rawManifest)) == 0) {
+    st.osState.updateAvailable = 0
+    st.osState.updatePending = null
+    st.osState.updateStatusMsg = "You're up to date on POLYON v" + to_str(st.osState.osVersion) + "."
+    st.saveOsState()
+    if (isManual == 1) {
+      st.pushNote("POLYON Update", "You're up to date on POLYON OS v" + to_str(st.osState.osVersion) + ".")
+    }
+    st.requestRender()
+    return 0
+  }
+
+  let mf = json.parse(rawManifest)
+  if (mf == null || mf.files == null) {
+    st.osState.updateStatusMsg = "Invalid manifest.pdat format."
+    st.osState.updateSigStatus = "INVALID FORMAT"
+    st.saveOsState()
+    st.requestRender()
+    return 0
+  }
+
+  // Cryptographic HMAC-SHA256 manifest verification (rejects tampered manifests immediately)
+  let sigOk = verifyManifestSignature(mf)
+  if (sigOk != 1) {
+    st.osState.updateAvailable = 0
+    st.osState.updatePending = null
+    st.osState.updatePrompt = null
+    st.osState.updateStatusMsg = "SECURITY BLOCK: " + to_str(st.osState.updateSigStatus) + " — update rejected."
+    appendHistory(st.pick(mf.version != null, mf.version, "?"), "Blocked tampered/unsigned manifest", "Rejected")
+    st.saveOsState()
+    st.pushNote("POLYON Security — Update Blocked", "Manifest HMAC-SHA256 verification failed. Tampered update rejected.")
+    st.requestRender()
+    return 0
+  }
+
+  // Delta hash diff against live local files in polyon-c/os/
+  let changed = []
+  let totalBytes = 0
+  for f in mf.files {
+    let fPath = to_str(f.path)
+    let wantHash = str.lower(str.trim(to_str(f.sha256)))
+    let localData = sys.fs.read(fPath)
+    let needsUpdate = 1
+    if (localData != null && len(wantHash) > 0) {
+      let localHash = str.lower(crypto.sha256(localData))
+      if (localHash == wantHash) {
+        needsUpdate = 0
+      }
+    }
+    if (needsUpdate == 1) {
+      let fSize = st.pick(f.size != null, to_num(f.size), 0)
+      totalBytes = totalBytes + fSize
+      push(changed, { path: fPath, sha256: wantHash, size: fSize, url: f.url, verified: 0 })
+    }
+  }
+
+  if (len(changed) == 0) {
+    st.osState.updateAvailable = 0
+    st.osState.updatePending = null
+    st.osState.updateStatusMsg = "All modules match latest manifest (v" + to_str(st.osState.osVersion) + ")."
+    st.saveOsState()
+    if (isManual == 1) {
+      st.pushNote("POLYON Update", "All local modules are up to date (v" + to_str(st.osState.osVersion) + ").")
+    }
+    st.requestRender()
+    return 0
+  }
+
+  let newVer = st.pick(mf.version != null, to_str(mf.version), "30.1")
+  let newTitle = st.pick(mf.title != null, to_str(mf.title), "POLYON Delta Update")
+  let newNotes = st.pick(mf.notes != null, to_str(mf.notes), "Updated OS modules ready for staged install.")
+  st.osState.updateAvailable = 1
+  st.osState.updatePending = {
+    version: newVer,
+    title: newTitle,
+    notes: newNotes,
+    changedCount: len(changed),
+    totalBytes: totalBytes,
+    files: changed,
+    staged: 0,
+    sigStatus: st.osState.updateSigStatus,
+    source: sourceLabel
+  }
+  st.osState.updateStatusMsg = "POLYON v" + newVer + " found (" + to_str(len(changed)) + " changed module(s))."
+  st.saveOsState()
+
+  if (st.osState.autoDownloadUpd == 1) {
+    stagePendingUpdate()
+  } else if (st.osState.updateRemindEnabled == 1) {
+    st.pushNote("POLYON Update Ready", "v" + newVer + " (" + to_str(len(changed)) + " module(s) changed) — open Settings > POLYON Update.")
+  }
+
+  st.requestRender()
+  return 1
+}
+
+fn applyStagedUpdate() {
+  let p = st.osState.updatePending
+  if (p == null || p.files == null || len(p.files) == 0) {
+    st.pushNote("POLYON Update", "No pending update to apply.")
+    return 0
+  }
+  if (p.staged != 1) {
+    let okStage = stagePendingUpdate()
+    if (okStage != 1) { return 0 }
+  }
+
+  // 1. Atomic rollback snapshot of every overwritten file
+  sys.fs.mkdir("updates/rollback")
+  let backedUp = []
+  for f in p.files {
+    let fPath = to_str(f.path)
+    let prevContent = sys.fs.read(fPath)
+    if (prevContent != null) {
+      sys.fs.write("updates/rollback/" + fPath, prevContent)
+      push(backedUp, { path: fPath, existed: 1 })
+    } else {
+      push(backedUp, { path: fPath, existed: 0 })
+    }
+  }
+  let t = sys.time()
+  let meta = {
+    prevVersion: to_str(st.osState.osVersion),
+    appliedVersion: to_str(p.version),
+    title: to_str(p.title),
+    date: to_str(t.date) + " " + to_str(t.localTime),
+    files: backedUp
+  }
+  sys.fs.write("updates/rollback/meta.pdat", json.stringify(meta))
+
+  // 2. Swap verified staged files into live polyon-c/os/
+  let appliedCount = 0
+  for f in p.files {
+    let fPath = to_str(f.path)
+    let stagedData = sys.fs.read("updates/staging/" + fPath)
+    if (stagedData != null) {
+      sys.fs.write(fPath, stagedData)
+      appliedCount = appliedCount + 1
+    }
+  }
+
+  // 3. Record history, update version, enable 1-click rollback
+  let newVer = to_str(p.version)
+  let newTitle = to_str(p.title)
+  appendHistory(newVer, newTitle + " (" + to_str(appliedCount) + " module(s))", "Installed")
+  st.osState.osVersion = newVer
+  st.osState.updateAvailable = 0
+  st.osState.updatePending = null
+  st.osState.updatePrompt = null
+  st.osState.updateScheduledHour = -1
+  st.osState.rollbackAvailable = 1
+  st.osState.rollbackVersion = meta.prevVersion
+  st.osState.updateStatusMsg = "Applied POLYON v" + newVer + " (" + to_str(appliedCount) + " module(s)). Rollback snapshot saved."
+  st.saveOsState()
+  st.pushNote("POLYON Updated to v" + newVer, "Applied " + to_str(appliedCount) + " verified module(s). Previous v" + meta.prevVersion + " saved for 1-click rollback.")
+  st.requestRender()
+  return 1
+}
+
+fn rollbackLastUpdate() {
+  let meta = refreshRollbackMeta()
+  if (meta == null || meta.files == null) {
+    st.pushNote("POLYON Rollback", "No rollback snapshot is available.")
+    return 0
+  }
+  let restored = 0
+  for f in meta.files {
+    let fPath = to_str(f.path)
+    if (f.existed == 1) {
+      let oldData = sys.fs.read("updates/rollback/" + fPath)
+      if (oldData != null) {
+        sys.fs.write(fPath, oldData)
+        restored = restored + 1
+      }
+    } else {
+      sys.fs.delete(fPath)
+      restored = restored + 1
+    }
+  }
+  let prevVer = to_str(meta.prevVersion)
+  appendHistory(prevVer, "Atomic Rollback from v" + to_str(meta.appliedVersion) + " (" + to_str(restored) + " module(s))", "Rolled Back")
+  st.osState.osVersion = prevVer
+  st.osState.updateStatusMsg = "Rolled back cleanly to POLYON v" + prevVer + " (" + to_str(restored) + " module(s) restored)."
+  sys.fs.delete("updates/rollback/meta.pdat")
+  st.osState.rollbackAvailable = 0
+  st.osState.rollbackVersion = ""
+  st.saveOsState()
+  st.pushNote("POLYON Rollback Complete", "Restored POLYON v" + prevVer + " cleanly.")
+  st.requestRender()
+  return 1
+}
+
+fn scheduleUpdate(hour24) {
+  let h = math.floor(to_num(hour24))
+  st.osState.updateScheduledHour = h
+  st.osState.updatePrompt = null
+  st.saveOsState()
+  if (h >= 0) {
+    st.osState.updateStatusMsg = "Update scheduled for " + fmtHour(h) + "."
+    st.pushNote("POLYON Update Scheduled", "Will ask and apply outside Active Hours at " + fmtHour(h) + ".")
+  } else {
+    st.osState.updateStatusMsg = "Scheduled update cleared."
+  }
+  st.requestRender()
+}
+
+fn remindLater(hours) {
+  let hrs = math.max(1, math.floor(to_num(hours)))
+  st.osState.updateSnoozeTicks = hrs * 60
+  st.osState.updatePrompt = null
+  st.osState.updateStatusMsg = "Update reminder snoozed for " + to_str(hrs) + " hour(s)."
+  st.pushNote("POLYON Update", "We'll remind you again in " + to_str(hrs) + " hour(s).")
+  st.requestRender()
+}
+
+fn simulateLocalUpdate() {
+  let t = sys.time()
+  let nextVer = st.pick(st.osState.osVersion == "30.0", "30.1", "30.2")
+  let patchBody = "// POLYON Delta Release Stamp\n// Version: " + nextVer + "\n// Generated: " + to_str(t.iso) + "\n"
+  let patchHash = str.lower(crypto.sha256(patchBody))
+  sys.fs.mkdir("updates/staging/updates")
+  sys.fs.write("updates/staging/updates/release_stamp.pdat", patchBody)
+  let mf = {
+    version: nextVer,
+    channel: st.osState.updateChannel,
+    date: to_str(t.date),
+    title: "POLYON v" + nextVer + " Signed Delta Test",
+    notes: "Live test of HMAC-SHA256 manifest signing, SHA-256 delta staging, permission prompt, and 1-click rollback.",
+    sigAlgo: "HMAC-SHA256",
+    signature: "",
+    files: [
+      { path: "updates/release_stamp.pdat", sha256: patchHash, size: len(patchBody), url: "" }
+    ]
+  }
+  let key = to_str(st.osState.updateSigningKey)
+  if (len(str.trim(key)) == 0) { key = "POLYON-CORE-RELEASE-KEY-V1" }
+  mf.signature = str.lower(crypto.hmac_sha256(key, buildCanonicalPayload(mf)))
+  sys.fs.write("updates/manifest.pdat", json.stringify(mf))
+  checkForUpdates(1)
+}
+
+fn simulateTamperedManifest() {
+  let t = sys.time()
+  let patchBody = "// Tampered payload test\n"
+  let patchHash = str.lower(crypto.sha256(patchBody))
+  sys.fs.mkdir("updates")
+  let mf = {
+    version: "99.9",
+    channel: st.osState.updateChannel,
+    date: to_str(t.date),
+    title: "Tampered Manifest Test",
+    notes: "Signature intentionally altered to verify rejection.",
+    sigAlgo: "HMAC-SHA256",
+    signature: "deadbeef00000000000000000000000000000000000000000000000000000000",
+    files: [
+      { path: "updates/release_stamp.pdat", sha256: patchHash, size: len(patchBody), url: "" }
+    ]
+  }
+  sys.fs.write("updates/manifest.pdat", json.stringify(mf))
+  checkForUpdates(1)
+}
+
+fn bootInit() {
+  refreshRollbackMeta()
+  if (st.osState.autoUpdateCheck == 1 && st.osState.pauseUpdates == "active") {
+    // Silent check against local or configured manifest on boot
+    let feedUrl = str.trim(to_str(st.osState.updateFeedUrl))
+    if (len(feedUrl) == 0 && sys.fs.exists("updates/manifest.pdat") == 1) {
+      checkForUpdates(0)
+    }
+  }
+}
+
+fn tickScheduler() {
+  if (st.osState.updateSnoozeTicks > 0) {
+    st.osState.updateSnoozeTicks = st.osState.updateSnoozeTicks - 1
+    return
+  }
+  if (st.osState.updateAvailable != 1 || st.osState.updatePending == null) { return }
+  if (st.osState.pauseUpdates != "active") { return }
+
+  let nowH = currentHour24()
+  let schedH = math.floor(to_num(st.osState.updateScheduledHour))
+  let inActive = isInsideActiveHours()
+
+  // Trigger permission prompt when scheduled hour arrives (or outside Active Hours if autoAsk is on)
+  if (st.osState.updatePrompt == null && st.osState.updateLastPromptHour != nowH) {
+    if (schedH >= 0 && nowH == schedH) {
+      st.osState.updateLastPromptHour = nowH
+      requestPermissionPrompt()
+      return
+    }
+    if (inActive == 0 && st.osState.updateAutoAsk == 1 && st.osState.updatePending.staged == 1) {
+      st.osState.updateLastPromptHour = nowH
+      requestPermissionPrompt()
+      return
+    }
+  }
+}
+
+// Structured API summary for future local My AI assistant integration
+fn getSummary() {
+  return {
+    osVersion: st.osState.osVersion,
+    channel: st.osState.updateChannel,
+    updateAvailable: st.osState.updateAvailable,
+    pending: st.osState.updatePending,
+    insideActiveHours: isInsideActiveHours(),
+    activeStart: st.osState.updateActiveStart,
+    activeEnd: st.osState.updateActiveEnd,
+    scheduledHour: st.osState.updateScheduledHour,
+    rollbackAvailable: st.osState.rollbackAvailable,
+    rollbackVersion: st.osState.rollbackVersion,
+    aiManageEnabled: st.osState.updateAiManage
+  }
+}

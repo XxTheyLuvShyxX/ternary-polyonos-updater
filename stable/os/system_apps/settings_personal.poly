@@ -1,0 +1,421 @@
+//@POLYON_SYSTEM_MODULE
+//@HIDDEN: 1
+//@NAME: Settings Personalization, Devices, Network, Time & Accessibility
+//@AUTHOR: POLYON Core
+//@DESC: POLYON Personalization (6 sub-tabs), Bluetooth & Devices, Network & Internet, Time & Language, and Accessibility
+
+import "system/state.poly" as st
+import "system/themes.poly" as thm
+import "system/ui_kit.poly" as kit
+import "system_apps/settings_kit.poly" as sk
+
+// ============================================================================
+// 1. PERSONALIZATION / WALLPAPER & STYLE (6 Full POLYON Sub-Tabs!)
+// ============================================================================
+fn renderPersBackground(p, th, rg) {
+  let c1 = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(c1, th, "Live Desktop Preview")
+  let prev = ui.box(c1, {
+    w: "100%", h: 86, radius: 14, pad: 12, layout: "row", justify: "space-between", align: "center",
+    bg: th.desktopBg, border: th.accentBorder, glow: th.glow
+  })
+  let pWin = ui.box(prev, {
+    w: 150, h: 58, radius: math.min(14, math.round(st.osState.winRadius / 2)), pad: 8,
+    layout: "col", justify: "space-between",
+    bg: th.surface, border: th.accentBorder
+  })
+  ui.text(pWin, th.name, { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+  ui.text(pWin, str.upper(st.osState.wallpaperMode) + " · " + str.upper(st.osState.wallpaperShader), { size: 8.5, font: "mono", fg: th.muted })
+  let pMeta = ui.box(prev, { layout: "col", align: "flex-end", gap: 3 })
+  ui.text(pMeta, "ACTIVE WALLPAPER", { size: 9, weight: 700, font: "mono", fg: th.accent2 })
+  ui.text(pMeta, "Glass " + to_str(st.osState.glassOpacity) + "%  ·  Glow " + to_str(st.osState.glowStrength) + "%", { size: 9.5, font: "mono", fg: th.fg })
+
+  sk.mkPillsRow(c1, th, "Personalize Your Background", "Choose live OpenGL 3.3 shader, gradient mesh, solid color, or custom image", [
+    { v: "shader", l: "Live Shader" }, { v: "gradient", l: "Gradient Mesh" },
+    { v: "solid", l: "Solid Color" }, { v: "image", l: "Custom Image" }
+  ], st.osState.wallpaperMode, fn(v) {
+    st.osState.wallpaperMode = v
+    if (v == "shader" && st.osState.wallpaperShader == "off") { st.osState.wallpaperShader = "plasma" }
+    st.saveOsState(); st.requestRender()
+  })
+
+  if (st.osState.wallpaperMode == "shader") {
+    sk.mkPillsRow(c1, th, "OpenGL 3.3 Live Wallpaper Shader", "GPU-accelerated mouse-parallax desktop shaders", [
+      { v: "plasma", l: "Plasma" }, { v: "aurora", l: "Aurora" }, { v: "grid", l: "Cyber Grid" },
+      { v: "nebula", l: "Nebula" }, { v: "off", l: "Off" }
+    ], st.osState.wallpaperShader, fn(v) { st.osState.wallpaperShader = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Shader Animation Speed", "Real-time GPU uSpeed uniform multiplier", [
+      { v: "slow", l: "Slow (0.5x)" }, { v: "normal", l: "Normal (1.0x)" }, { v: "fast", l: "Fast (1.8x)" }
+    ], st.osState.shaderSpeed, fn(v) { st.osState.shaderSpeed = v; st.saveOsState(); st.requestRender() })
+  } else if (st.osState.wallpaperMode == "gradient") {
+    sk.mkPillsRow(c1, th, "Gradient Mesh Preset", "Curated low-glare obsidian desktop gradients", [
+      { v: "obsidian", l: "Obsidian" }, { v: "sunset", l: "Ember" }, { v: "midnight", l: "Midnight" },
+      { v: "forest", l: "Forest" }, { v: "carbon", l: "Carbon" }
+    ], st.osState.wallpaperGradient, fn(v) { st.osState.wallpaperGradient = v; st.saveOsState(); st.requestRender() })
+  } else if (st.osState.wallpaperMode == "solid") {
+    sk.mkPillsRow(c1, th, "Solid Desktop Color", "Minimalist zero-distraction background", [
+      { v: "#090A0D", l: "Obsidian" }, { v: "#000000", l: "Pure OLED" }, { v: "#11131A", l: "Slate" },
+      { v: "#140D09", l: "Umber" }, { v: "#0A1412", l: "Deep Pine" }
+    ], st.osState.wallpaperSolidColor, fn(v) { st.osState.wallpaperSolidColor = v; st.saveOsState(); st.requestRender() })
+  } else {
+    ui.text(c1, "Custom Wallpaper Image Path (Virtual C: or absolute PNG/JPG)", { size: 10.5, fg: th.muted })
+    let imgRow = ui.box(c1, { layout: "row", align: "center", gap: 8, w: "100%" })
+    let imgInp = ui.input(imgRow, {
+      w: 280, h: 32, value: st.osState.wallpaperImagePath, placeholder: "e.g. C:\\pictures\\hero.pxi",
+      bg: "rgba(0,0,0,0.4)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+    })
+    ui.on(imgInp, "change", fn(val) { st.osState.wallpaperImagePath = to_str(val) })
+    kit.mkPill(imgRow, "Apply", 1, fn() { st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Choose a Fit for Your Desktop Image", "", [
+      { v: "fill", l: "Fill" }, { v: "fit", l: "Fit" }, { v: "stretch", l: "Stretch" },
+      { v: "tile", l: "Tile" }, { v: "center", l: "Center" }
+    ], st.osState.wallpaperFit, fn(v) { st.osState.wallpaperFit = v; st.saveOsState(); st.requestRender() })
+  }
+}
+
+fn renderPersColors(p, th, rg) {
+  let c1 = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(c1, th, "Signature Accent Palette (8 Curated Themes)")
+  let row1 = ui.box(c1, { layout: "row", gap: 6, w: "100%" })
+  let row2 = ui.box(c1, { layout: "row", gap: 6, w: "100%" })
+  let t1 = [
+    { id: "solar", l: "Solar Orange" }, { id: "gold", l: "Tungsten Gold" },
+    { id: "crimson", l: "Crimson" }, { id: "emerald", l: "Emerald" }
+  ]
+  let t2 = [
+    { id: "cyan", l: "Ice Cyan" }, { id: "violet", l: "Violet Pulse" },
+    { id: "titanium", l: "Titanium" }, { id: "rose", l: "Rose Gold" }
+  ]
+  for item in t1 {
+    let tid = item.id
+    kit.mkPill(row1, item.l, st.osState.themeId == tid && len(st.osState.customAccent) == 0, fn() {
+      st.osState.themeId = tid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
+    })
+  }
+  for item in t2 {
+    let tid = item.id
+    kit.mkPill(row2, item.l, st.osState.themeId == tid && len(st.osState.customAccent) == 0, fn() {
+      st.osState.themeId = tid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
+    })
+  }
+  let hexRow = ui.box(c1, { layout: "row", align: "center", gap: 8, w: "100%" })
+  ui.text(hexRow, "Custom Hex:", { size: 10.5, font: "mono", fg: th.muted })
+  let hInp = ui.input(hexRow, {
+    w: 110, h: 30, value: st.osState.customAccent, placeholder: "#FF5E00",
+    bg: "rgba(0,0,0,0.4)", fg: th.fg, border: "none", noFocusRing: 1, noHoverBorder: 1
+  })
+  ui.on(hInp, "change", fn(val) { st.osState.customAccent = to_str(val) })
+  kit.mkPill(hexRow, "Apply Hex", 1, fn() { st.saveOsState(); st.requestRender() })
+  kit.mkPill(hexRow, "Clear", 0, fn() { st.osState.customAccent = ""; st.saveOsState(); st.requestRender() })
+
+  sk.mkToggleRow(c1, th, "Transparency & Frosted Glass Effects", "Translucent frosted surfaces across shell panels & windows", st.osState.transparencyEffects, fn(v) {
+    st.osState.transparencyEffects = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkSliderRow(c1, th, "glass_op", "Glass Frost Opacity", st.osState.glassOpacity, 55, 98, "%", fn(v) {
+    st.osState.glassOpacity = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkSliderRow(c1, th, "glow_str", "Ambient Glow Intensity", st.osState.glowStrength, 0, 100, "%", fn(v) {
+    st.osState.glowStrength = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c1, th, "Show Accent Color on Title Bars & Window Borders", "Tint active window headers with your palette", st.osState.accentOnTitlebar, fn(v) {
+    st.osState.accentOnTitlebar = v; st.saveOsState(); st.requestRender()
+  })
+  sk.mkToggleRow(c1, th, "Show Accent Color on Taskbar & Edge Dock", "Highlight dock border and active indicators", st.osState.accentOnDock, fn(v) {
+    st.osState.accentOnDock = v; st.saveOsState(); st.requestRender()
+  })
+}
+
+fn renderPersExtra(p, th, rg, tab) {
+  let c = sk.mkGroupCard(p, th, rg)
+  if (tab == "lock") {
+    sk.mkSectionLbl(c, th, "Lock Screen Personalization")
+    sk.mkPillsRow(c, th, "Lock Screen Clock Style", "Typography layout for lock screen clock", [
+      { v: "large", l: "Large Center" }, { v: "compact", l: "Compact Top" }, { v: "minimal", l: "Minimal Mono" }
+    ], st.osState.lockClockStyle, fn(v) { st.osState.lockClockStyle = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c, th, "Show Desktop Wallpaper on Sign-In Screen", "Keep live shader or background visible when locked", st.osState.lockShowWallpaper, fn(v) {
+      st.osState.lockShowWallpaper = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c, th, "Show System Telemetry & Tips on Lock Screen", "Display live T18 status hints", st.osState.lockShowFacts, fn(v) {
+      st.osState.lockShowFacts = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c, th, "Hide Notification Content While Locked", "Protect private alert text on Lock Screen", st.osState.hideLockNotifs, fn(v) {
+      st.osState.hideLockNotifs = v; st.saveOsState(); st.requestRender()
+    })
+    kit.mkPill(c, "Configure PIN / Password / Pattern ->", 1, fn() {
+      st.osState.settingsCat = "security"; sk.setSubTab("security", "lock")
+    })
+  } else if (tab == "fonts") {
+    sk.mkSectionLbl(c, th, "Typography & System Fonts")
+    sk.mkPillsRow(c, th, "System UI Font Pairing", "Global shell & app typography style", [
+      { v: "sans", l: "Inter / Modern Sans" }, { v: "mono", l: "JetBrains Mono" }, { v: "geo", l: "Geometric Clean" }
+    ], st.osState.uiFontFamily, fn(v) { st.osState.uiFontFamily = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c, th, "Global Text Scale", "Adjust readability across menus and cards", [
+      { v: 90, l: "90%" }, { v: 100, l: "100%" }, { v: 110, l: "110%" }, { v: 120, l: "120%" }
+    ], st.osState.fontScalePct, fn(v) { st.osState.fontScalePct = v; st.saveOsState(); st.requestRender() })
+    let spec = ui.box(c, { pad: 12, radius: 12, bg: "rgba(255,255,255,0.03)", border: th.border, layout: "col", gap: 4 })
+    ui.text(spec, "The quick brown fox jumps over the balanced ternary bus (-1, 0, +1).", { size: 12.5, weight: 700, fg: th.fg })
+    ui.text(spec, "0123456789  //  VID0 (+21)  ·  POLYON T18  ·  100% Native .poly", { size: 10.5, font: "mono", fg: th.accent2 })
+  } else if (tab == "drawer") {
+    sk.mkSectionLbl(c, th, "Start & App Drawer Layout")
+    sk.mkPillsRow(c, th, "App Drawer Density", "Icon grid arrangement when swiping up", [
+      { v: "default", l: "Default Grid" }, { v: "pins", l: "More Pins" }, { v: "compact", l: "Compact List" }
+    ], st.osState.drawerLayout, fn(v) { st.osState.drawerLayout = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c, th, "Show Recently Added Apps", "Highlight newly installed .poly apps", st.osState.drawerShowRecent, fn(v) {
+      st.osState.drawerShowRecent = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c, th, "Show Floating Search Bar in App Drawer", "Instant keyboard filtering for apps", st.osState.drawerShowSearch, fn(v) {
+      st.osState.drawerShowSearch = v; st.saveOsState(); st.requestRender()
+    })
+  } else {
+    sk.mkSectionLbl(c, th, "Dynamic Lighting & Ambient Effects")
+    sk.mkToggleRow(c, th, "Cursor-Reactive Glass Lighting", "Subtle radial rim glow following your pointer", st.osState.reactiveLighting, fn(v) {
+      st.osState.reactiveLighting = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c, th, "HUD Desktop Frame", "Subtle illuminated hairline around the screen", st.osState.hudGrid, fn(v) {
+      st.osState.hudGrid = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkSliderRow(c, th, "dyn_glow", "Dynamic Glow Intensity", st.osState.glowStrength, 0, 100, "%", fn(v) {
+      st.osState.glowStrength = v; st.saveOsState(); st.requestRender()
+    })
+  }
+}
+
+fn renderCatThemes(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "grid", "Personalization",
+    th.name + "  ·  " + str.upper(st.osState.wallpaperMode) + "  ·  Glass " + to_str(st.osState.glassOpacity) + "%",
+    "6 SECTIONS", 1)
+  let tab = sk.mkSubTabs(p, th, "themes", "bg", [
+    { id: "bg",     label: "Background" },
+    { id: "colors", label: "Colors" },
+    { id: "lock",   label: "Lock Screen" },
+    { id: "fonts",  label: "Fonts" },
+    { id: "drawer", label: "App Drawer" },
+    { id: "light",  label: "Lighting" }
+  ])
+  if (tab == "bg") { renderPersBackground(p, th, rg) }
+  else if (tab == "colors") { renderPersColors(p, th, rg) }
+  else { renderPersExtra(p, th, rg, tab) }
+}
+
+// ============================================================================
+// 2. BLUETOOTH & DEVICES (3 Sub-Tabs)
+// ============================================================================
+fn renderCatDevices(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "bolt", "Bluetooth & devices",
+    "Bluetooth: " + st.pick(st.osState.bt == 1, "On", "Off") + "  ·  Mouse Scroll " + to_str(st.osState.scrollSpeed) + "%  ·  USB " + str.upper(st.osState.usbMountPolicy),
+    st.pick(st.osState.bt == 1, "BT READY", "BT OFF"), st.osState.bt)
+  let tab = sk.mkSubTabs(p, th, "devices", "mouse", [
+    { id: "mouse", label: "Mouse & Touchpad" },
+    { id: "bt",    label: "Bluetooth & USB" },
+    { id: "kb",    label: "Keyboard & Typing" }
+  ])
+  if (tab == "mouse") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c1, th, "Primary Mouse Button", "Select dominant click button", [
+      { v: "left", l: "Left" }, { v: "right", l: "Right" }
+    ], st.osState.mousePrimary, fn(v) { st.osState.mousePrimary = v; st.saveOsState(); st.requestRender() })
+    sk.mkSliderRow(c1, th, "m_spd", "Mouse Pointer Speed", st.osState.mouseSpeed, 10, 100, "%", fn(v) {
+      st.osState.mouseSpeed = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkSliderRow(c1, th, "scr_spd", "Mouse Wheel Scroll Speed", st.osState.scrollSpeed, 25, 250, "%", fn(v) {
+      st.osState.scrollSpeed = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Lines to Scroll per Wheel Notch", "", [
+      { v: 1, l: "1 Line" }, { v: 3, l: "3 Lines" }, { v: 5, l: "5 Lines" }, { v: 8, l: "8 Lines" }
+    ], st.osState.mouseScrollLines, fn(v) { st.osState.mouseScrollLines = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c1, th, "Natural Scroll Direction", "Invert vertical scroll wheel direction", st.osState.naturalScroll, fn(v) {
+      st.osState.naturalScroll = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Enhance Pointer Precision", "Subtle adaptive acceleration curve", st.osState.mousePrecision, fn(v) {
+      st.osState.mousePrecision = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Touchpad Tap-to-Click", "Single tap acts as primary click", st.osState.tapToClick, fn(v) {
+      st.osState.tapToClick = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkSliderRow(c1, th, "edge_prx", "Edge Handle Proximity Distance", st.osState.edgeProximity, 40, 260, " px", fn(v) {
+      st.osState.edgeProximity = v; st.saveOsState(); st.requestRender()
+    })
+  } else if (tab == "bt") {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c2, th, "Bluetooth Radio", "Discover and connect wireless keyboards, audio, and controllers", st.osState.bt, fn(v) {
+      st.osState.bt = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Make PC Discoverable", "Allow nearby Bluetooth devices to see this POLYON workstation", st.osState.btDiscoverable, fn(v) {
+      st.osState.btDiscoverable = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c2, th, "USB Sandbox Mount Policy", "How external drives are mounted inside Virtual C:", [
+      { v: "ask", l: "Ask Every Time" }, { v: "auto", l: "Auto-Mount" }, { v: "readonly", l: "Read-Only Safe" }
+    ], st.osState.usbMountPolicy, fn(v) { st.osState.usbMountPolicy = v; st.saveOsState(); st.requestRender() })
+    sk.mkInfoRow(c2, th, "Camera / Biometric Face ID", "No webcam attached (Ready when connected)", 0)
+  } else {
+    let c3 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c3, th, "Key Repeat Delay", "Delay before held keys start repeating", [
+      { v: 150, l: "Short (150ms)" }, { v: 250, l: "Medium (250ms)" }, { v: 450, l: "Long (450ms)" }
+    ], st.osState.keyRepeatDelay, fn(v) { st.osState.keyRepeatDelay = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c3, th, "Key Repeat Rate", "Characters per second when held", [
+      { v: 15, l: "15/s" }, { v: 30, l: "30/s" }, { v: 50, l: "50/s Fast" }
+    ], st.osState.keyRepeatRate, fn(v) { st.osState.keyRepeatRate = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c3, th, "Auto-Correct Misspelled Words", "Inline typing suggestions in .poly text inputs", st.osState.autoCorrect, fn(v) {
+      st.osState.autoCorrect = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkInfoRow(c3, th, "Lock Screen Shortcut", "Ctrl + L", 1)
+    sk.mkInfoRow(c3, th, "Clipboard History Picker", "Ctrl + V", 1)
+    sk.mkInfoRow(c3, th, "Enter UEFI BIOS Setup", "Ctrl + Alt + B", 1)
+  }
+}
+
+// ============================================================================
+// 3. NETWORK & INTERNET (3 Sub-Tabs)
+// ============================================================================
+fn renderCatConnections(p, th, rg) {
+  let netState = st.pick(st.osState.airplaneMode == 1, "AIRPLANE", st.pick(st.osState.wifi == 1 || st.osState.ethernet == 1, "CONNECTED", "OFFLINE"))
+  sk.mkHeroCard(p, th, rg, "wifi", "Network & internet",
+    "DNS: " + to_str(st.osState.dnsMode) + "  ·  Firewall: " + str.upper(st.osState.firewallLevel) + "  ·  VPN: " + st.pick(st.osState.vpnEnabled == 1, "Active", "Off"),
+    netState, st.pick(netState == "CONNECTED", 1, 0))
+  let tab = sk.mkSubTabs(p, th, "connections", "wifi", [
+    { id: "wifi",  label: "Wi-Fi & Hotspot" },
+    { id: "eth",   label: "Ethernet & DNS" },
+    { id: "vpn",   label: "VPN, Proxy & Firewall" }
+  ])
+  if (tab == "wifi") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c1, th, "Wi-Fi Wireless Adapter", "Connect to local wireless networks", st.osState.wifi, fn(v) {
+      st.osState.wifi = v; if (v == 1) { st.osState.airplaneMode = 0 }
+      st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Airplane Mode", "Instantly disable all wireless radios and HTTP bridge", st.osState.airplaneMode, fn(v) {
+      st.osState.airplaneMode = v
+      if (v == 1) { st.osState.wifi = 0; st.osState.bt = 0; st.osState.hotspotEnabled = 0 }
+      st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Random Hardware Addresses (MAC Privacy)", "Randomize virtual Wi-Fi MAC address to prevent tracking", st.osState.wifiRandomMac, fn(v) {
+      st.osState.wifiRandomMac = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Auto-Connect to Known Networks", "Reconnect automatically when in range", st.osState.wifiAutoConnect, fn(v) {
+      st.osState.wifiAutoConnect = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Mobile Hotspot", "Share this workstation's connection with nearby devices", st.osState.hotspotEnabled, fn(v) {
+      st.osState.hotspotEnabled = v; st.saveOsState(); st.requestRender()
+    })
+  } else if (tab == "eth") {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c2, th, "Gigabit Ethernet Bridge", "Direct low-latency wired virtual NIC", st.osState.ethernet, fn(v) {
+      st.osState.ethernet = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c2, th, "IP Assignment", "Address allocation method", [
+      { v: "dhcp", l: "Automatic (DHCP)" }, { v: "static", l: "Manual Static" }
+    ], st.osState.ethernetIpMode, fn(v) { st.osState.ethernetIpMode = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c2, th, "DNS Resolver", "Domain lookup server for HTTP bridge", [
+      { v: "auto", l: "Auto" }, { v: "1.1.1.1", l: "Cloudflare 1.1.1.1" },
+      { v: "8.8.8.8", l: "Google 8.8.8.8" }, { v: "9.9.9.9", l: "Quad9 9.9.9.9" }
+    ], st.osState.dnsMode, fn(v) { st.osState.dnsMode = v; st.saveOsState(); st.requestRender() })
+    kit.mkPill(c2, "Flush DNS Cache", 0, fn() {
+      st.logEvent("NET", "Flushed virtual DNS resolver cache")
+      st.pushNote("Network", "DNS resolver cache flushed cleanly.")
+    })
+  } else {
+    let c3 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c3, th, "VPN Tunnel (" + to_str(st.osState.vpnProfile) + ")", "Encrypt outbound traffic via virtual WireGuard tunnel", st.osState.vpnEnabled, fn(v) {
+      st.osState.vpnEnabled = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c3, th, "Outbound HTTP Sandbox Policy", "Controls sys.http network access for .poly apps", [
+      { v: "allow", l: "Allow All" }, { v: "trusted", l: "Trusted Apps Only" }, { v: "block", l: "Offline Strict" }
+    ], st.osState.httpPolicy, fn(v) { st.osState.httpPolicy = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c3, th, "Packet Firewall Strictness", "Inbound & outbound traffic filtering", [
+      { v: "off", l: "Off" }, { v: "standard", l: "Standard" }, { v: "strict", l: "Strict Lockdown" }
+    ], st.osState.firewallLevel, fn(v) { st.osState.firewallLevel = v; st.saveOsState(); st.requestRender() })
+    sk.mkToggleRow(c3, th, "Block Outbound Telemetry Domains", "Drop unsolicited third-party telemetry pings", st.osState.blockTelemetry, fn(v) {
+      st.osState.blockTelemetry = v; st.saveOsState(); st.requestRender()
+    })
+  }
+}
+
+// ============================================================================
+// 4. TIME & LANGUAGE (2 Sub-Tabs)
+// ============================================================================
+fn renderCatTime(p, th, rg) {
+  let tNow = sys.time()
+  sk.mkHeroCard(p, th, rg, "sun", "Time & language",
+    st.formatClock(tNow) + "  ·  " + st.formatDate(tNow) + "  ·  " + to_str(st.osState.timeZone),
+    st.osState.keyboardLayout, 1)
+  let tab = sk.mkSubTabs(p, th, "time", "clock", [
+    { id: "clock", label: "Date & Time" },
+    { id: "lang",  label: "Language & Region" }
+  ])
+  if (tab == "clock") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c1, th, "Set Time Automatically", "Sync system clock with host RTC", st.osState.autoTimeSync, fn(v) {
+      st.osState.autoTimeSync = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "24-Hour Clock Format", "Use 24-hour time across Lock Screen, Taskbar & Notifications", st.osState.clock24h, fn(v) {
+      st.osState.clock24h = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Date Display Format", "Format used on Taskbar, Control Center & Lock Screen", [
+      { v: "MMM DD", l: "Dec 24" }, { v: "MDY", l: "MM/DD/YYYY" }, { v: "DMY", l: "DD/MM/YYYY" }, { v: "YMD", l: "YYYY-MM-DD" }
+    ], st.osState.dateFormat, fn(v) { st.osState.dateFormat = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Time Zone", "", [
+      { v: "EST (UTC-5)", l: "Eastern (EST)" }, { v: "CST (UTC-6)", l: "Central (CST)" },
+      { v: "PST (UTC-8)", l: "Pacific (PST)" }, { v: "UTC", l: "UTC" }
+    ], st.osState.timeZone, fn(v) { st.osState.timeZone = v; st.saveOsState(); st.requestRender() })
+  } else {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkPillsRow(c2, th, "Display Language", "", [
+      { v: "English (US)", l: "English (US)" }, { v: "English (UK)", l: "English (UK)" }, { v: "Spanish", l: "Español" }
+    ], st.osState.displayLang, fn(v) { st.osState.displayLang = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c2, th, "Keyboard Layout", "", [
+      { v: "US QWERTY", l: "US QWERTY" }, { v: "UK QWERTY", l: "UK" },
+      { v: "Dvorak", l: "Dvorak" }, { v: "Colemak", l: "Colemak" }
+    ], st.osState.keyboardLayout, fn(v) { st.osState.keyboardLayout = v; st.saveOsState(); st.requestRender() })
+  }
+}
+
+// ============================================================================
+// 5. ACCESSIBILITY (3 Sub-Tabs)
+// ============================================================================
+fn renderCatAccessibility(p, th, rg) {
+  sk.mkHeroCard(p, th, rg, "sun", "Accessibility",
+    "Contrast: " + st.pick(st.osState.highContrast == 1, "High", "Normal") + "  ·  Motion: " + st.pick(st.osState.reduceMotion == 1, "Reduced", "Full") + "  ·  Filter: " + str.upper(st.osState.colorFilter),
+    "VISION / AUDIO", 1)
+  let tab = sk.mkSubTabs(p, th, "accessibility", "vision", [
+    { id: "vision",   label: "Vision" },
+    { id: "hearing",  label: "Hearing" },
+    { id: "interact", label: "Interaction" }
+  ])
+  if (tab == "vision") {
+    let c1 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c1, th, "High Contrast Borders", "Boost contrast on all window edges, cards, and inputs", st.osState.highContrast, fn(v) {
+      st.osState.highContrast = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Reduce Motion / Animation Effects", "Disable panel slide and drawer transition animations", st.osState.reduceMotion, fn(v) {
+      st.osState.reduceMotion = v; sys.nvram.set("reduceMotion", v); st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c1, th, "Keyboard Focus Ring Highlight", "Draw a bright accent ring around the focused input", st.osState.focusRingVisible, fn(v) {
+      st.osState.focusRingVisible = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkPillsRow(c1, th, "Color Filters", "Adjust color spectrum for color-vision accessibility", [
+      { v: "off", l: "Off" }, { v: "deuteranopia", l: "Deuteranopia" }, { v: "protanopia", l: "Protanopia" }, { v: "grayscale", l: "Grayscale" }
+    ], st.osState.colorFilter, fn(v) { st.osState.colorFilter = v; st.saveOsState(); st.requestRender() })
+    sk.mkPillsRow(c1, th, "Mouse Pointer Size", "", [
+      { v: "default", l: "Default" }, { v: "large", l: "Large" }, { v: "xl", l: "Extra Large" }
+    ], st.osState.pointerSize, fn(v) { st.osState.pointerSize = v; st.saveOsState(); st.requestRender() })
+  } else if (tab == "hearing") {
+    let c2 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c2, th, "Mono Audio", "Merge left and right audio channels into a single stream", st.osState.monoAudio, fn(v) {
+      st.osState.monoAudio = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Flash Screen on Audio Alerts", "Visual pulse when system notifications arrive", st.osState.flashOnAlert, fn(v) {
+      st.osState.flashOnAlert = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c2, th, "Live Captions Overlay", "Display real-time captions for audio playback", st.osState.liveCaptions, fn(v) {
+      st.osState.liveCaptions = v; st.saveOsState(); st.requestRender()
+    })
+  } else {
+    let c3 = sk.mkGroupCard(p, th, rg)
+    sk.mkToggleRow(c3, th, "Sticky Keys", "Press modifier keys (Ctrl, Alt, Shift) one at a time", st.osState.stickyKeys, fn(v) {
+      st.osState.stickyKeys = v; st.saveOsState(); st.requestRender()
+    })
+    sk.mkToggleRow(c3, th, "Filter Keys", "Ignore brief or repeated accidental keystrokes", st.osState.filterKeys, fn(v) {
+      st.osState.filterKeys = v; st.saveOsState(); st.requestRender()
+    })
+  }
+}

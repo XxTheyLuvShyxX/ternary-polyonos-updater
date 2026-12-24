@@ -1,0 +1,582 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Top Shell & Drawers
+//@AUTHOR: POLYON Core
+//@DESC: Fixed non-draggable top triggers, POLYON Control Center with pill sliders, Notification Card, and My AI panel
+
+import "system/themes.poly" as thm
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+import "system/wm.poly" as wm
+
+// Helper: Flagship POLYON 60 FPS Draggable Lightband Slider (icon inside glowing pill + circular side toggle)
+fn renderLightbandSlider(parent, th, sKey, iconName, val, minVal, trackW, sideIcon, sideActive, onSet, onSideClick, rg) {
+  let row = ui.box(parent, { layout: "row", align: "center", justify: "space-between", gap: 10, w: "100%" })
+  let ratio = (val - minVal) / math.max(1, (100 - minVal))
+  let fillW = math.max(44, math.floor(44 + (trackW - 44) * math.max(0, math.min(1, ratio))))
+
+  let track = ui.box(row, {
+    w: trackW, h: 44, layout: "row", align: "center", pad: 0,
+    bg: "rgba(255,255,255,0.08)", border: "rgba(255,255,255,0.12)", radius: 22,
+    overflow: "hidden", reactiveGlow: rg,
+    sliderTrack: 1, sliderKey: sKey, sliderMin: minVal, sliderMax: 100
+  })
+  let fillBar = ui.box(track, {
+    w: fillW, h: 44, layout: "row", align: "center", pad: "0 0 0 12",
+    bg: th.accent, radius: 22, glow: th.glow, pointerEvents: "none"
+  })
+  ui.icon(fillBar, iconName, { w: 20, h: 20, fg: "#0A0A0D" })
+  ui.on(track, "change", fn(nextVal) {
+    let v = math.max(minVal, math.min(100, math.round(nextVal)))
+    onSet(v)
+  })
+
+  let sideBtn = ui.box(row, {
+    w: 44, h: 44, layout: "center", radius: 22,
+    bg: st.pick(sideActive, th.accent, "rgba(255,255,255,0.08)"),
+    border: st.pick(sideActive, th.accentBorder, "rgba(255,255,255,0.12)"),
+    glow: st.pick(sideActive, th.glow, ""),
+    reactiveGlow: rg
+  })
+  ui.icon(sideBtn, sideIcon, { w: 19, h: 19, fg: st.pick(sideActive, "#0A0A0D", th.fg) })
+  ui.on(sideBtn, "click", fn() { onSideClick() })
+}
+
+// Helper: Clean Circular Icon-Only Quick Toggle (POLYON style)
+fn renderCircleToggle(parent, th, iconName, isOn, rg, onClick) {
+  let cell = ui.box(parent, { layout: "center", w: "100%", h: 48 })
+  let btn = ui.box(cell, {
+    w: 44, h: 44, layout: "center", radius: 22,
+    bg: st.pick(isOn, th.accent, "rgba(255,255,255,0.08)"),
+    border: st.pick(isOn, th.accentBorder, "rgba(255,255,255,0.10)"),
+    glow: st.pick(isOn, th.glow, ""),
+    reactiveGlow: rg
+  })
+  ui.icon(btn, iconName, { w: 19, h: 19, fg: st.pick(isOn, "#0A0A0D", th.fg) })
+  ui.on(btn, "click", fn() { onClick() })
+}
+
+fn renderTopTriggers(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 1. SEE-THROUGH FLUSH / CORNER-NESTED GLASS HANDLES (Unlabeled, Reactive Glow)
+  //    Top-Left Corner: Control Center | Top-Middle Edge: Notifications | Top-Right Corner: My AI
+  // ==========================================================================
+  let glassBg = "rgba(255,255,255,0.055)"
+  let glassBdr = "rgba(255,255,255,0.16)"
+
+  // Top-Left Corner-Nested Glass Handle -> Control Center (NO label)
+  let tlActive = (st.osState.drawer == "control")
+  let tlZone = ui.box(desktopRoot, {
+    pos: "fixed", x: 0, y: 0, w: 34, h: 34,
+    layout: "center",
+    bg: st.pick(tlActive, th.accentSoft, glassBg),
+    border: st.pick(tlActive, th.accentBorder, glassBdr),
+    radius: 10, edgeDock: "top-left", reactiveGlow: rg,
+    proximityFade: st.edgeProxFade(tlActive), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+    pullGesture: "down", pullW: 392, pullH: 470, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "CONTROL CENTER",
+    z: 142
+  })
+  ui.draggable(tlZone, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      st.osState.ctxMenu = null
+      st.osState.switcherMenuWinId = 0
+      st.osState.drawer = st.pick(st.osState.drawer == "control", "none", "control")
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy > 18) {
+        st.osState.ctxMenu = null
+        st.osState.switcherMenuWinId = 0
+        st.osState.drawer = "control"
+      }
+      st.requestRender()
+    }
+  })
+
+  // Top-Middle Flush Glass Edge Handle -> Notification Shade (NO clock — clock lives in Taskbar!)
+  let tmActive = (st.osState.drawer == "notify")
+  let tmZone = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) - 68, y: 0, w: 136, h: 13,
+    layout: "center",
+    bg: st.pick(tmActive, th.accentSoft, glassBg),
+    border: st.pick(tmActive, th.accentBorder, glassBdr),
+    radius: 10, edgeDock: "top", reactiveGlow: rg,
+    proximityFade: st.edgeProxFade(tmActive), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+    pullGesture: "down", pullW: 396, pullH: 390, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "NOTIFICATIONS",
+    z: 142
+  })
+  if (st.osState.unreadAlerts > 0) {
+    ui.box(tmZone, { w: 6, h: 6, bg: th.accent, radius: 3, pointerEvents: "none" })
+  }
+  ui.draggable(tmZone, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      st.osState.ctxMenu = null
+      st.osState.switcherMenuWinId = 0
+      st.osState.unreadAlerts = 0
+      st.osState.toast = null
+      st.osState.drawer = st.pick(st.osState.drawer == "notify", "none", "notify")
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy > 18) {
+        st.osState.ctxMenu = null
+        st.osState.switcherMenuWinId = 0
+        st.osState.unreadAlerts = 0
+        st.osState.toast = null
+        st.osState.drawer = "notify"
+      }
+      st.requestRender()
+    }
+  })
+
+  // Top-Right Corner-Nested Glass Handle -> My AI (NO label)
+  let trActive = (st.osState.drawer == "ai")
+  let trZone = ui.box(desktopRoot, {
+    pos: "fixed", x: sw - 34, y: 0, w: 34, h: 34,
+    layout: "center",
+    bg: st.pick(trActive, th.accentSoft, glassBg),
+    border: st.pick(trActive, th.accentBorder, glassBdr),
+    radius: 10, edgeDock: "top-right", reactiveGlow: rg,
+    proximityFade: st.edgeProxFade(trActive), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+    pullGesture: "down", pullW: 420, pullH: 500, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "MY AI",
+    z: 142
+  })
+  ui.draggable(trZone, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      st.osState.ctxMenu = null
+      st.osState.switcherMenuWinId = 0
+      st.osState.drawer = st.pick(st.osState.drawer == "ai", "none", "ai")
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy > 18) {
+        st.osState.ctxMenu = null
+        st.osState.switcherMenuWinId = 0
+        st.osState.drawer = "ai"
+      }
+      st.requestRender()
+    }
+  })
+
+}
+
+fn renderControlCenterMediaAndMixer(cd, th, sliderTrackW, rg) {
+  // Sleek expandable Per-App Volume Mixer toggle + per-window lightband sliders
+  let mixHdr = ui.box(cd, {
+    layout: "row", justify: "space-between", align: "center", w: "100%", pad: "2 6",
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+  ui.text(mixHdr, "App Volume Mixer", { size: 10, font: "mono", fg: th.muted })
+  let mixBtn = ui.box(mixHdr, {
+    pad: "3 10", radius: 10, layout: "center",
+    bg: st.pick(st.osState.volMixerOpen == 1, th.accentSoft, "rgba(255,255,255,0.06)"),
+    border: st.pick(st.osState.volMixerOpen == 1, th.accentBorder, "rgba(255,255,255,0.12)"),
+    reactiveGlow: rg
+  })
+  ui.text(mixBtn, st.pick(st.osState.volMixerOpen == 1, "Hide", "Expand"), { size: 9.5, weight: 700, fg: th.fg })
+  ui.on(mixBtn, "click", fn() {
+    st.osState.volMixerOpen = st.pick(st.osState.volMixerOpen == 1, 0, 1)
+    st.requestRender()
+  })
+  if (st.osState.volMixerOpen == 1) {
+    let mixCard = ui.box(cd, {
+      layout: "col", gap: 8, pad: 12, w: "100%",
+      bg: th.cardBg, border: th.border, radius: 18, reactiveGlow: rg
+    })
+    if (len(st.osState.windows) == 0) {
+      ui.text(mixCard, "No active apps running", { size: 10.5, fg: th.muted })
+    } else {
+      for mw in st.osState.windows {
+        let mAppId = mw.appId
+        let curV = st.osState.appVolumes[mAppId]
+        if (curV == null) { curV = st.osState.volume }
+        let appRow = ui.box(mixCard, { layout: "col", gap: 4, w: "100%" })
+        let appTop = ui.box(appRow, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+        ui.text(appTop, mw.title, { size: 10.5, weight: 700, fg: th.fg })
+        ui.text(appTop, to_str(math.round(curV)) + "%", { size: 9.5, font: "mono", fg: th.accent2 })
+        let aTrack = ui.box(appRow, {
+          w: sliderTrackW + 24, h: 24, radius: 12,
+          bg: "rgba(255,255,255,0.10)", border: "rgba(255,255,255,0.12)",
+          sliderTrack: 1, sliderKey: "appvol_" + mAppId, sliderMin: 0, sliderMax: 100
+        })
+        let aFillW = math.max(24, math.round((sliderTrackW + 24) * math.max(0, math.min(100, curV)) / 100))
+        ui.box(aTrack, {
+          pos: "absolute", x: 0, y: 0, w: aFillW, h: 24, radius: 12,
+          bg: th.accent, glow: th.glow, pointerEvents: "none"
+        })
+        ui.on(aTrack, "change", fn(nv) {
+          st.osState.appVolumes[mAppId] = math.round(nv)
+          st.saveOsState()
+          st.requestRender()
+        })
+      }
+    }
+  }
+
+  // Conditional Now Playing Media Card (ONLY pops up when something is actively playing!)
+  if (st.osState.mediaPlaying == 1) {
+    let curTr = thm.MEDIA_TRACKS[st.osState.mediaIdx % len(thm.MEDIA_TRACKS)]
+    let npCard = ui.box(cd, {
+      layout: "col", gap: 8, pad: 14, w: "100%",
+      bg: th.cardBg, border: th.accentBorder, radius: 22, reactiveGlow: rg
+    })
+    let npTop = ui.box(npCard, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+    ui.text(npTop, curTr.title, { size: 12, weight: 700, fg: th.fg })
+    ui.text(npTop, curTr.artist, { size: 10, fg: th.muted })
+    if (st.osState.mediaVideoPreview == 1) {
+      let vidBox = ui.box(npCard, {
+        w: "100%", h: 48, radius: 12, layout: "center",
+        bg: "rgba(255,94,0,0.10)", border: th.accentBorder
+      })
+      ui.text(vidBox, "LIVE VIDEO PREVIEW  ·  " + curTr.title, { size: 9.5, font: "mono", fg: th.accent2 })
+    }
+    let npCtrls = ui.box(npCard, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+    kit.mkPill(npCtrls, "<<", 0, fn() { st.osState.mediaIdx = (st.osState.mediaIdx - 1 + len(thm.MEDIA_TRACKS)) % len(thm.MEDIA_TRACKS); st.requestRender() })
+    kit.mkPill(npCtrls, "PAUSE", 1, fn() { st.osState.mediaPlaying = 0; st.requestRender() })
+    kit.mkPill(npCtrls, ">>", 0, fn() { st.osState.mediaIdx = (st.osState.mediaIdx + 1) % len(thm.MEDIA_TRACKS); st.requestRender() })
+  }
+}
+
+fn renderControlCenter(desktopRoot, th, sw, sh, rad, rg) {
+  // ==========================================================================
+  // 2. FLAGSHIP POLYON CONTROL CENTER (Obsidian + Solar Orange)
+  //    Clean Header | Dual Connectivity Pills | 4x2 Icon Grid | Draggable Lightband Sliders | Conditional Now Playing
+  // ==========================================================================
+  if (st.osState.drawer != "control") { return }
+
+  let ccBackdrop = ui.box(desktopRoot, { pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, bg: "rgba(0,0,0,0.01)", z: 149 })
+  ui.on(ccBackdrop, "click", fn() { st.osState.drawer = "none"; st.requestRender() })
+
+  let ccW = 368
+  let tNow = sys.time()
+  let cd = ui.box(desktopRoot, {
+    pos: "fixed", x: 15, y: 15, w: ccW, maxH: sh - 30, pad: 18, layout: "col", gap: 14,
+    bg: th.surface, border: th.accentBorder, radius: 28, shadow: 2, glow: th.glow,
+    reactiveGlow: rg, animKey: "drawer_control", animFromX: -24, animFromY: -28, animMs: st.animMs(185),
+    scroll: 1, z: 150
+  })
+
+  // Top Header: Clean Time + Date left | Power + Settings circular icon buttons right
+  let hdr = ui.box(cd, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let clkRow = ui.box(hdr, { layout: "row", align: "center", gap: 8 })
+  ui.text(clkRow, st.formatClock(tNow), { size: 20, weight: 700, fg: th.fg })
+  ui.text(clkRow, st.formatDate(tNow) + "  |  " + st.osState.accountName, { size: 10.5, fg: th.muted })
+
+  let hdrActs = ui.box(hdr, { layout: "row", gap: 8, align: "center" })
+  let pwrBtn = ui.box(hdrActs, {
+    w: 34, h: 34, layout: "center",
+    bg: "rgba(255,255,255,0.06)", border: "rgba(255,255,255,0.12)", radius: 17, reactiveGlow: rg
+  })
+  ui.icon(pwrBtn, "power", { w: 16, h: 16, fg: th.fg })
+  ui.on(pwrBtn, "click", fn() {
+    st.osState.drawer = "power"
+    st.requestRender()
+  })
+  let setBtn = ui.box(hdrActs, {
+    w: 34, h: 34, layout: "center",
+    bg: "rgba(255,255,255,0.06)", border: "rgba(255,255,255,0.12)", radius: 17, reactiveGlow: rg
+  })
+  ui.icon(setBtn, "settings", { w: 16, h: 16, fg: th.fg })
+  ui.on(setBtn, "click", fn() {
+    st.osState.drawer = "none"
+    wm.openApp("settings")
+  })
+
+  // Dual Large Connectivity Pills (Wi-Fi + Bluetooth with circular icon badges)
+  let topPills = ui.box(cd, { layout: "grid", cols: "1fr 1fr", gap: 10, w: "100%" })
+  let wifiPill = ui.box(topPills, {
+    layout: "row", align: "center", gap: 10, pad: "10 12", radius: 26,
+    bg: th.cardBg, border: st.pick(st.osState.wifi == 1, th.accentBorder, th.border),
+    reactiveGlow: rg
+  })
+  let wifiIco = ui.box(wifiPill, {
+    w: 38, h: 38, layout: "center", radius: 19,
+    bg: st.pick(st.osState.wifi == 1, th.accent, "rgba(255,255,255,0.08)"),
+    glow: st.pick(st.osState.wifi == 1, th.glow, "")
+  })
+  ui.icon(wifiIco, "wifi", { w: 18, h: 18, fg: st.pick(st.osState.wifi == 1, "#0A0A0D", th.fg) })
+  let wifiTxt = ui.box(wifiPill, { layout: "col", gap: 1 })
+  ui.text(wifiTxt, "Wi-Fi", { size: 12, weight: 700, fg: th.fg })
+  ui.text(wifiTxt, st.pick(st.osState.wifi == 1, "Connected", "Off"), { size: 9.5, fg: th.muted })
+  ui.on(wifiPill, "click", fn() {
+    st.osState.wifi = st.pick(st.osState.wifi == 1, 0, 1)
+    st.saveOsState(); st.requestRender()
+  })
+
+  let btPill = ui.box(topPills, {
+    layout: "row", align: "center", gap: 10, pad: "10 12", radius: 26,
+    bg: th.cardBg, border: st.pick(st.osState.bt == 1, th.accentBorder, th.border),
+    reactiveGlow: rg
+  })
+  let btIco = ui.box(btPill, {
+    w: 38, h: 38, layout: "center", radius: 19,
+    bg: st.pick(st.osState.bt == 1, th.accent, "rgba(255,255,255,0.08)"),
+    glow: st.pick(st.osState.bt == 1, th.glow, "")
+  })
+  ui.icon(btIco, "bluetooth", { w: 18, h: 18, fg: st.pick(st.osState.bt == 1, "#0A0A0D", th.fg) })
+  let btTxt = ui.box(btPill, { layout: "col", gap: 1 })
+  ui.text(btTxt, "Bluetooth", { size: 12, weight: 700, fg: th.fg })
+  ui.text(btTxt, st.pick(st.osState.bt == 1, "Ready", "Off"), { size: 9.5, fg: th.muted })
+  ui.on(btPill, "click", fn() {
+    st.osState.bt = st.pick(st.osState.bt == 1, 0, 1)
+    st.saveOsState(); st.requestRender()
+  })
+
+  // Clean 4x2 Circular Icon-Only Quick Grid (matches POLYON flagship layout)
+  let qCard = ui.box(cd, {
+    layout: "grid", cols: "1fr 1fr 1fr 1fr", gap: 8, pad: "12 10", w: "100%",
+    bg: th.cardBg, border: th.border, radius: 24
+  })
+  renderCircleToggle(qCard, th, "lock", 0, rg, fn() {
+    st.osState.drawer = "none"; st.osState.locked = 1; st.osState.lockPinEntry = ""; st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "snip", st.osState.snipMode > 0, rg, fn() {
+    st.osState.drawer = "none"; st.osState.snipMode = 1; st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "ai", st.osState.wallpaperShader != "off", rg, fn() {
+    if (st.osState.wallpaperShader == "off") { st.osState.wallpaperShader = "plasma" }
+    else if (st.osState.wallpaperShader == "plasma") { st.osState.wallpaperShader = "aurora" }
+    else if (st.osState.wallpaperShader == "aurora") { st.osState.wallpaperShader = "grid" }
+    else { st.osState.wallpaperShader = "off" }
+    st.saveOsState(); st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "bolt", st.osState.perfMode == "OVERDRIVE", rg, fn() {
+    if (st.osState.perfMode == "ECO") { st.osState.perfMode = "BALANCED" }
+    else if (st.osState.perfMode == "BALANCED") { st.osState.perfMode = "OVERDRIVE" }
+    else { st.osState.perfMode = "ECO" }
+    st.saveOsState(); st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "mic", st.osState.mic == 1, rg, fn() {
+    st.osState.mic = st.pick(st.osState.mic == 1, 0, 1); st.saveOsState(); st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "clip", len(st.osState.clipItems) > 0, rg, fn() {
+    st.osState.drawer = "none"; st.osState.clipPicker = { x: 400, y: 110 }; st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "moon", st.osState.perfMode == "DND", rg, fn() {
+    st.osState.perfMode = st.pick(st.osState.perfMode == "DND", "OVERDRIVE", "DND")
+    if (st.osState.perfMode == "DND") { st.osState.toast = null }
+    st.saveOsState(); st.requestRender()
+  })
+  renderCircleToggle(qCard, th, "volume", st.osState.sound == 1, rg, fn() {
+    st.osState.sound = st.pick(st.osState.sound == 1, 0, 1); st.saveOsState(); st.requestRender()
+  })
+
+  // Smooth 60 FPS Draggable POLYON Lightband Sliders (Brightness + Volume, zero clunky text!)
+  let sliderTrackW = ccW - 36 - 54
+  renderLightbandSlider(
+    cd, th, "brightness", "sun", st.osState.brightness, 10, sliderTrackW,
+    "moon", st.osState.perfMode == "DND",
+    fn(v) { st.osState.brightness = v; st.saveOsState(); st.requestRender() },
+    fn() {
+      st.osState.perfMode = st.pick(st.osState.perfMode == "DND", "OVERDRIVE", "DND")
+      if (st.osState.perfMode == "DND") { st.osState.toast = null }
+      st.saveOsState(); st.requestRender()
+    },
+    rg
+  )
+  renderLightbandSlider(
+    cd, th, "volume", "music", st.osState.volume, 0, sliderTrackW,
+    "volume", st.osState.sound == 1,
+    fn(v) { st.osState.volume = v; st.osState.sound = st.pick(v > 0, 1, 0); st.saveOsState(); st.requestRender() },
+    fn() {
+      st.osState.sound = st.pick(st.osState.sound == 1, 0, 1)
+      st.saveOsState(); st.requestRender()
+    },
+    rg
+  )
+  renderControlCenterMediaAndMixer(cd, th, sliderTrackW, rg)
+}
+
+fn renderNotificationShade(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 3. TOP-MIDDLE FIXED POLYON NOTIFICATION CENTER CARD
+  //    Stacked Glass Cards + "Notification settings" bottom-left + "Clear" bottom-right (clears & closes)
+  // ==========================================================================
+  if (st.osState.drawer != "notify") { return }
+
+  let ndBackdrop = ui.box(desktopRoot, { pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, bg: "rgba(0,0,0,0.01)", z: 149 })
+  ui.on(ndBackdrop, "click", fn() { st.osState.drawer = "none"; st.requestRender() })
+
+  let ndW = 396
+  let ndH = math.min(420, sh - 86)
+  let nd = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) - math.floor(ndW / 2), y: 44, w: ndW, h: ndH, pad: 16,
+    layout: "col", justify: "space-between", gap: 10,
+    bg: th.surface, border: th.accentBorder, radius: 26,
+    shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "drawer_notify", animFromY: -30, animMs: st.animMs(195), z: 150
+  })
+  ui.on(nd, "click", fn() {})
+
+  // Header
+  let nh = ui.box(nd, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(nh, "NOTIFICATIONS", { size: 11, weight: 700, font: "mono", fg: th.accent })
+  ui.text(nh, to_str(len(st.osState.notifications)) + " alerts", { size: 9.5, font: "mono", fg: th.muted })
+
+  // Scrollable Notification Stack (with staggered 60 FPS swipe-left clear animation)
+  let listBox = ui.box(nd, {
+    layout: "col", gap: 8, w: "100%", h: ndH - 104, scroll: 1, overflow: "hidden"
+  })
+  let totalN = len(st.osState.notifications)
+  if (totalN == 0) {
+    let emptyWrap = ui.box(listBox, { layout: "center", w: "100%", h: ndH - 120 })
+    ui.text(emptyWrap, "No notifications. You're all caught up.", { size: 11.5, fg: th.muted })
+  } else {
+    let nIdx = 0
+    for n in st.osState.notifications {
+      let myIdx = nIdx
+      let isLast = (nIdx == totalN - 1)
+      let clearing = (st.osState.notifClearing == 1)
+      let nc = ui.box(listBox, {
+        layout: "col", w: "100%", pad: "11 13", gap: 4,
+        bg: th.cardBg, border: th.border, radius: 18, reactiveGlow: rg,
+        swipeLeftDismiss: 1,
+        animKey: st.pick(clearing, "notif_clear_" + to_str(nIdx), ""),
+        animToX: st.pick(clearing, -390, null),
+        animDelayMs: nIdx * 45,
+        animMs: st.animMs(240),
+        animEndEvent: st.pick(clearing && isLast, 1, 0)
+      })
+      if (clearing == 0) {
+        ui.draggable(nc, {
+          bounds: { x: -360, y: 0, w: sw + 400, h: sh },
+          onEnd: fn(ev) {
+            if (ev.dx < -55) {
+              let kept = []
+              let k = 0
+              for item in st.osState.notifications {
+                if (k != myIdx) { push(kept, item) }
+                k = k + 1
+              }
+              st.osState.notifications = kept
+              if (len(kept) == 0) {
+                st.osState.unreadAlerts = 0
+                st.osState.drawer = "none"
+              }
+            }
+            st.requestRender()
+          }
+        })
+      }
+      if (clearing && isLast) {
+        ui.on(nc, "change", fn() {
+          st.osState.notifications = []
+          st.osState.unreadAlerts = 0
+          st.osState.toast = null
+          st.osState.notifClearing = 0
+          st.osState.drawer = "none"
+          st.requestRender()
+        })
+      }
+      let nTop = ui.box(nc, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+      ui.text(nTop, n.title, { size: 11, weight: 700, fg: th.accent2 })
+      ui.text(nTop, n.ts, { size: 9.5, font: "mono", fg: th.muted })
+      ui.text(nc, n.body, { size: 10.5, fg: th.fg })
+      nIdx = nIdx + 1
+    }
+  }
+
+  // POLYON Footer Row: Matching orange-border dark glass pills (NOT lit up solid)
+  let foot = ui.box(nd, { layout: "row", justify: "space-between", align: "center", w: "100%", pad: "4 0 0 0" })
+  let nSetBtn = ui.box(foot, {
+    pad: "7 14", layout: "center", radius: 14,
+    bg: th.cardBg, border: th.accentBorder, reactiveGlow: rg
+  })
+  ui.text(nSetBtn, "Notification settings", { size: 10.5, weight: 700, fg: th.fg })
+  ui.on(nSetBtn, "click", fn() {
+    st.osState.notifClearing = 0
+    st.osState.drawer = "none"
+    st.osState.settingsCat = "notify"
+    wm.openApp("settings")
+    st.requestRender()
+  })
+
+  let nClrBtn = ui.box(foot, {
+    pad: "7 16", layout: "center", radius: 14,
+    bg: th.cardBg, border: th.accentBorder, reactiveGlow: rg
+  })
+  ui.text(nClrBtn, "Clear", { size: 10.5, weight: 700, fg: th.fg })
+  ui.on(nClrBtn, "click", fn() {
+    if (len(st.osState.notifications) > 0 && st.osState.notifClearing == 0) {
+      st.osState.notifClearing = 1
+      st.requestRender()
+    } else if (len(st.osState.notifications) == 0) {
+      st.osState.drawer = "none"
+      st.requestRender()
+    }
+  })
+}
+
+fn renderMyAiPanel(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 4. TOP-RIGHT FIXED MY AI PANEL
+  // ==========================================================================
+  if (st.osState.drawer != "ai") { return }
+
+  let aiBackdrop = ui.box(desktopRoot, { pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, bg: "rgba(0,0,0,0.01)", z: 154 })
+  ui.on(aiBackdrop, "click", fn() { st.osState.drawer = "none"; st.requestRender() })
+
+  let aiW = math.min(430, sw - 36)
+  let aiH = sh - 30
+  let aiPanel = ui.box(desktopRoot, {
+    pos: "fixed", x: sw - aiW - 15, y: 15, w: aiW, h: aiH, pad: 16,
+    layout: "col", gap: 11, bg: th.surface, border: th.accentBorder,
+    radius: 26, shadow: 2, glow: th.glow, reactiveGlow: rg,
+    animKey: "drawer_ai", animFromX: 72, animFromY: -22, animMs: st.animMs(210), z: 155
+  })
+
+  let aiHdr = ui.box(aiPanel, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let aiTitleGrp = ui.box(aiHdr, { layout: "row", align: "center", gap: 8 })
+  ui.box(aiTitleGrp, { w: 11, h: 11, bg: th.accent, radius: 6, glow: th.glow })
+  ui.text(aiTitleGrp, "My AI", { size: 15, weight: 700, fg: th.fg })
+  ui.text(aiTitleGrp, "WS" + to_str(st.osState.activeWorkspace) + " LIVE", { size: 9.5, font: "mono", fg: th.accent2 })
+  let aiHdrBtns = ui.box(aiHdr, { layout: "row", gap: 6 })
+  kit.mkPill(aiHdrBtns, "New Chat", 0, fn() {
+    st.osState.aiChat = [{ role: "ai", text: "Fresh chat ready. I can see your active workspace, open apps, and live hardware telemetry." }]
+    st.saveAiHistory()
+    st.requestRender()
+  })
+  kit.mkWinCtrlBtn(aiHdrBtns, "X", 1, 0, fn() { st.osState.drawer = "none"; st.requestRender() })
+
+  let chipRow = ui.box(aiPanel, { layout: "row", gap: 6, w: "100%" })
+  kit.mkPill(chipRow, "Health",      0, fn() { st.sendAiMessage("system status") })
+  kit.mkPill(chipRow, "Gold Theme",  0, fn() { st.sendAiMessage("switch to tungsten gold") })
+  kit.mkPill(chipRow, "Files Drawer", 0, fn() { st.sendAiMessage("open files") })
+  kit.mkPill(chipRow, "Snapshot",    0, fn() { st.sendAiMessage("take a snapshot") })
+
+  let chatH = math.max(180, aiH - 172)
+  let chatScroll = ui.box(aiPanel, {
+    layout: "col", w: "100%", h: chatH, pad: 10, gap: 10,
+    bg: th.surfaceSolid, border: th.border, radius: 18, scroll: 1
+  })
+  for msg in st.osState.aiChat {
+    if (msg.role == "user") {
+      let uWrap = ui.box(chatScroll, { layout: "row", justify: "flex-end", w: "100%" })
+      let uBub = ui.box(uWrap, {
+        maxW: aiW - 92, pad: "10 14", bg: th.userBubbleBg, border: th.accentBorder, radius: 16
+      })
+      ui.text(uBub, msg.text, { size: 11.5, fg: th.fg })
+    } else {
+      let aBub = ui.box(chatScroll, {
+        layout: "col", w: "100%", pad: "11 13", gap: 4,
+        bg: th.aiBubbleBg, border: th.border, radius: 16
+      })
+      ui.text(aBub, "MY AI", { size: 9, weight: 700, font: "mono", fg: th.accent2 })
+      ui.text(aBub, msg.text, { size: 11.5, fg: th.fg })
+    }
+  }
+
+  let compRow = ui.box(aiPanel, {
+    layout: "row", align: "center", justify: "space-between", gap: 8, w: "100%",
+    pad: "6 8", bg: th.cardBg, border: th.accentBorder, radius: 18
+  })
+  let aiInp = ui.input(compRow, {
+    w: aiW - 114, h: 34, value: st.osState.aiInput,
+    placeholder: "Ask My AI or command POLYON OS...", bg: "rgba(0,0,0,0)", fg: th.fg
+  })
+  ui.on(aiInp, "change", fn(val) { st.osState.aiInput = to_str(val) })
+  ui.on(aiInp, "enter",  fn(val) { st.sendAiMessage(val) })
+  kit.mkPill(compRow, "SEND", 1, fn() { st.sendAiMessage(st.osState.aiInput) })
+}

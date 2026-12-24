@@ -1,0 +1,1221 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Kernel State & Persistence
+//@AUTHOR: POLYON Core
+//@DESC: Shared OS state, NVRAM persistence, clipboard ring, snapshots, and My AI bus
+
+import "system/themes.poly" as thm
+
+let kernel = {
+  render: null,
+  findWindowById: null,
+  getTopWindowId: null,
+  openApp: null,
+  closeAllWindows: null,
+  discoverApps: null,
+  ensureCoreCert: null,
+  enterResizeMode: null
+}
+
+fn requestRender() {
+  if (kernel.render != null) { kernel.render() }
+}
+
+let osState = {
+  page: 0,
+  pageCount: 1,
+  activeWorkspace: 1,
+  workspaceCount: 2,
+  drawer: "none",            // "none" | "control" | "notify" | "ai" | "switcher" | "power" | "files"
+  themeId: "solar",
+  dockMode: "autohide",      // "autohide" | "permanent"
+  dockEdge: "right",         // "bottom" | "left" | "right" | "top"
+  dockExpanded: 0,           // 0 | 1 when dockMode == "autohide"
+  dockY: -1,                 // -1 = auto-centered, >=0 = user vertical position on right edge
+  dockYRatio: -1,            // 0.0..1.0 responsive vertical anchor (persists across resizes/restarts)
+  notifClearing: 0,          // 1 while swipe-left clear animation is sweeping out
+  winRadius: 20,             // 16 | 20 | 26
+  floatDepth: 2,             // 1 | 2
+  hudGrid: 1,                // 1 | 0
+  reactiveLighting: 1,       // 1 | 0 (OS-wide cursor reactive lighting)
+  wifi: 1,
+  bt: 1,
+  mic: 1,
+  sound: 1,
+  perfMode: "OVERDRIVE",     // "ECO" | "BALANCED" | "OVERDRIVE" | "DND"
+  brightness: 92,
+  volume: 74,
+  mixerExpanded: 0,
+  mediaPlaying: 0,
+  mediaIdx: 0,
+  mediaVideoPreview: 1,      // Settings toggle for live video in Now Playing card
+  aiInput: "",
+  aiChat: [
+    { role: "ai", text: "Hello. I'm your local POLYON My AI assistant. I can see your active workspace, open apps, and live hardware telemetry. Ask me anything, or tell me to switch themes, pin the taskbar, snap windows, or check system health." }
+  ],
+  tiles: [],
+  windows: [],
+  nextWinId: 1,
+  topZ: 30,
+  notifications: [
+    { ts: "BOOT", title: "POLYON OS Ready", body: "Modular T18 kernel mounted. Pull right edge for Taskbar or swipe bottom for App Switcher." }
+  ],
+  unreadAlerts: 1,
+  toast: null,               // null | { title, body }
+  snapshots: [],
+  filesDir: "",
+  filesPreviewName: "",
+  filesPreviewText: "",
+  filesPage: 0,
+  filesSearch: "",
+  switcherIdx: 0,
+  switcherMenuWinId: 0,
+  switcherMenuX: 0,
+  switcherMenuY: 0,
+  snapBarActiveWin: 0,
+  snapAssist: null,          // null | { layoutId, emptyZones: [ { zone, x, y, w, h } ] }
+  ctxMenu: null,             // null | { kind: "tile"|"desktop"|"dock", tileId, x, y, showOptions: 0|1 }
+  resizingTileId: "",
+  // Phase 2 State: Live Wallpapers, Lock Screen, 5-Item Clipboard, Glass Folders, Quick Snip, UAC
+  wallpaperShader: "off",    // "off" | "plasma" | "grid" | "aurora"
+  locked: 0,                 // 1 = Phone-Style Lock Screen active
+  lockMode: "none",          // "none" | "pin" | "password" | "pattern"
+  lockHash: "",              // Salted HMAC-SHA256 hash (never plaintext)
+  lockSalt: "POLYON-T18",
+  lockPatternN: 3,           // 3 (3x3) | 4 (4x4) | 5 (5x5)
+  lockHidePattern: 0,        // 1 = hide connecting trail lines
+  lockAutoSubmit: 0,         // 1 = auto-unlock PIN on exact length
+  lockPinLen: 0,             // stored only when lockAutoSubmit == 1
+  lockChallengeOpen: 0,      // 1 = showing unlock challenge on Lock Screen
+  lockPinEntry: "",
+  lockPassEntry: "",
+  lockPassVisible: 0,
+  lockError: "",
+  lockSetupMode: "",         // active setup mode in Settings ("none"|"pin"|"password"|"pattern")
+  lockSetupStep: 0,          // 0=idle, 1=verify current, 2=enter new, 3=confirm new
+  lockSetupFirst: "",
+  lockSetupInput: "",
+  lockSetupErr: "",
+  lockSetupPatternN: 3,
+  volMixerOpen: 0,           // 1 = expanded per-app volume mixer in Control Center
+  appVolumes: {},            // { appId: 0..100 }
+  selectedTiles: [],         // rubber-band multi-selected desktop tile IDs
+  selectedFiles: [],         // rubber-band multi-selected file paths in files.poly
+  showDesktopHiddenIds: [],  // windows minimized by Show Desktop toggle
+  drawerCtxApp: null,        // { id, title, icon, x, y } right-click menu in App Drawer
+  toastSeq: 0,
+  settingsCat: "home",
+  settingsSearch: "",
+  advOpen: {},               // { catId: 0|1 } collapsible Advanced tab per category
+  accountName: "User",
+  accountIcon: "ai",         // "ai" | "core" | "bolt" | "monitor" | "lock"
+  airplaneMode: 0,
+  httpPolicy: "allow",       // "allow" | "localhost" | "block"
+  scrollSpeed: 100,          // 50..200%
+  naturalScroll: 0,          // 0=classic PC, 1=natural
+  edgeAlwaysVisible: 0,      // 0=proximity auto-hide, 1=always visible
+  edgeProximity: 115,        // 60..200px
+  nightLight: 0,             // 0|1 warm screen filter
+  nightWarmth: 35,           // 10..80%
+  uiScale: 100,              // 90 | 100 | 115
+  frameCap: 60,              // 60 | 120 | 0 (unlocked)
+  customAccent: "",          // "" = theme default, or "#RRGGBB"
+  glowStrength: 75,          // 0..100%
+  glassOpacity: 88,          // 55..98%
+  shaderSpeed: "normal",     // "calm" | "normal" | "dynamic"
+  micGain: 80,               // 0..100%
+  audioDucking: 1,           // 0|1
+  toastEnabled: 1,
+  toastDurationSec: 3,       // 2 | 3 | 5
+  notifSound: 1,             // 0|1
+  hideLockNotifs: 0,         // 0|1 hide notification bodies while locked
+  showTaskbarClock: 1,       // 0|1
+  showDesktopBtn: 1,         // 0|1
+  snapEnabled: 1,            // 0|1
+  snapPopupEnabled: 1,       // 0|1
+  dblClickMax: 1,            // 0|1
+  marqueeEnabled: 1,         // 0|1
+  pageDotsAutoHide: 1,       // 0|1
+  gameMode: 0,               // 0|1
+  perfHud: 0,                // 0|1 live FPS/CPU/RAM overlay
+  jitEnabled: 1,             // 0|1 balanced-ternary JIT
+  fpuQuality: "balanced",    // "fast" | "balanced" | "cinema"
+  aiContextAware: 1,         // 0|1
+  aiSaveHistory: 1,          // 0|1
+  aiMaxTurns: 30,            // 15 | 30 | 60
+  aiHwAccess: 1,             // 0|1
+  startupApps: [],           // [appId, ...] auto-launched on boot
+  autoCleanTemp: 0,          // 0|1
+  storageWarnPct: 90,        // 80 | 90
+  uacRequired: 1,            // 0|1 require UAC shield for unsigned .poly apps
+  clipboardEnabled: 1,       // 0|1
+  lockMaxAttempts: 5,        // 0=off | 3 | 5 | 10
+  autoLockMins: 0,           // 0=never | 1 | 5 | 15
+  clock24h: 0,               // 0=12h | 1=24h
+  dateFormat: "MDY",         // "MDY" | "DMY" | "YMD"
+  reduceMotion: 0,           // 0|1 instant panels
+  highContrast: 0,           // 0|1 crisp high-contrast borders
+  focusRingVisible: 0,       // 0|1 accessibility focus ring
+  osVersion: "30.0",
+  autoUpdateCheck: 1,
+  updateChannel: "stable",   // "stable" | "beta" | "dev"
+  updateAvailable: 0,
+  lastUpdateCheck: "Never",
+  updateFeedUrl: "",
+  updateRequireSig: 1,
+  updateSigningKey: "POLYON-CORE-RELEASE-KEY-V1",
+  updateSigStatus: "",
+  updateActiveStart: 8,
+  updateActiveEnd: 22,
+  updateScheduledHour: -1,
+  updateRemindEnabled: 1,
+  updateAutoAsk: 1,
+  updateAiManage: 0,
+  rollbackAvailable: 0,
+  rollbackVersion: "",
+  updatePending: null,
+  updatePrompt: null,
+  updateStatusMsg: "",
+  updateTickCounter: 0,
+  updateSnoozeTicks: 0,
+  updateLastPromptHour: -1,
+  resetConfirmStep: 0,       // 0=idle, 1=confirm factory reset
+  clipItems: [],             // Unified 5-item copy/paste buffer: [{ kind, label, content, ts }]
+  clipPicker: null,          // null | { x, y }
+  openFolderId: "",          // Active Glass Folder ID
+  folderRenameVal: "",
+  folderEditMode: 0,
+  snipMode: 0,               // 0 = off, 1 = toolbar active, 2 = custom region active
+  snipRect: { x: 220, y: 140, w: 520, h: 320 },
+  uacPrompt: null,
+  uacBypassAppId: "",
+  lockFailedAttempts: 0,
+  lockoutSecs: 0,
+  idleSecs: 0,
+  lastCursorX: -1,
+  lastCursorY: -1,
+  defaultApps: { poly: "files", pdat: "files", pxi: "files", tmem: "files", txt: "files" },
+  saveLocations: { docs: "documents", snips: "snips", downloads: "downloads", quarantine: "quarantine" },
+  appPerms: {},
+  guardianStrictness: "strict",
+  guardianAutoScan: 1,
+  guardianLastScan: "Never",
+  guardianCleanCount: 0,
+  guardianThreats: [],
+  quarantineItems: [],
+  settingsSubTab: {},
+  wallpaperMode: "shader",
+  wallpaperSolidColor: "#090A0D",
+  wallpaperGradient: "obsidian",
+  wallpaperImagePath: "",
+  wallpaperFit: "fill",
+  transparencyEffects: 1,
+  accentOnTitlebar: 1,
+  accentOnDock: 1,
+  lockClockStyle: "large",
+  lockShowWallpaper: 1,
+  lockShowFacts: 1,
+  uiFontFamily: "sans",
+  fontScalePct: 100,
+  drawerLayout: "default",
+  drawerShowRecent: 1,
+  drawerShowSearch: 1,
+  displayOrientation: "landscape",
+  colorProfile: "srgb",
+  vrrEnabled: 1,
+  hwGpuSched: 1,
+  nightLightSchedule: "off",
+  outputDevice: "POLYON DAC (48kHz)",
+  inputDevice: "Studio Mic Array",
+  audioBalance: 50,
+  monoAudio: 0,
+  spatialSound: "off",
+  sampleRate: "48kHz",
+  noiseSuppression: 1,
+  startupChime: 1,
+  dndAutoFullscreen: 1,
+  dndAutoGaming: 1,
+  focusMinutes: 25,
+  focusActive: 0,
+  focusHideBadges: 1,
+  screenDimMins: 10,
+  sleepMins: 30,
+  powerBtnAction: "lock",
+  storageSense: 1,
+  storageSenseFreq: "weekly",
+  cleanTempDays: 30,
+  snapMaster: 1,
+  snapAssistOn: 1,
+  snapDragTop: 1,
+  altTabScope: "active",
+  windowShakeMin: 0,
+  showTaskbarBadges: 1,
+  btDiscoverable: 0,
+  mousePrimary: "left",
+  mouseSpeed: 55,
+  mouseScrollLines: 3,
+  mousePrecision: 1,
+  tapToClick: 1,
+  keyRepeatDelay: 250,
+  keyRepeatRate: 30,
+  autoCorrect: 1,
+  usbMountPolicy: "ask",
+  wifiRandomMac: 1,
+  wifiAutoConnect: 1,
+  ethernetIpMode: "dhcp",
+  ethernet: 1,
+  dnsMode: "auto",
+  firewallLevel: "standard",
+  settingsSearchActive: 0,
+  recentSettings: [],
+  recentSearches: [],
+  hotspotEnabled: 0,
+  vpnEnabled: 0,
+  vpnProfile: "POLYON WireGuard",
+  blockTelemetry: 1,
+  clockShowSeconds: 0,
+  autoTimeSync: 1,
+  timeZone: "EST (UTC-5)",
+  displayLang: "English (US)",
+  keyboardLayout: "US QWERTY",
+  gameMode: 1,
+  gameBarHud: 1,
+  captureFormat: "png",
+  pointerSize: "default",
+  pointerTint: "default",
+  colorFilter: "off",
+  flashOnAlert: 0,
+  stickyKeys: 0,
+  filterKeys: 0,
+  liveCaptions: 0,
+  telemetryLevel: "required",
+  activityHistory: 1,
+  appInstallPolicy: "warn",
+  pauseUpdates: "active",
+  activeHours: "08:00 - 22:00",
+  autoDownloadUpd: 1,
+  biosFirmwareUpd: 1,
+  eventLog: [
+    { ts: "BOOT", cat: "KERNEL", msg: "POLYON OS v29.0 T18 kernel initialized." }
+  ]
+}
+
+fn getTheme() {
+  let base = thm.THEMES[osState.themeId]
+  if (base == null) { base = thm.THEMES.solar }
+  let acc = base.accent
+  let acc2 = base.accent2
+  let accBdr = base.accentBorder
+  let accSoft = base.accentSoft
+  let glw = base.glow
+  if (len(str.trim(to_str(osState.customAccent))) == 7 && str.starts(str.trim(to_str(osState.customAccent)), "#") == 1) {
+    acc = str.trim(to_str(osState.customAccent))
+    acc2 = acc
+    accBdr = acc
+  }
+  let bdr = pick(osState.highContrast == 1, "rgba(255,255,255,0.42)", base.border)
+  let surfAlpha = math.max(55, math.min(98, osState.glassOpacity)) / 100
+  let surfBg = pick(osState.transparencyEffects == 1, "rgba(12,13,18," + to_str(surfAlpha) + ")", base.surfaceSolid)
+  let deskBg = base.desktopBg
+  if (osState.wallpaperMode == "solid") {
+    deskBg = osState.wallpaperSolidColor
+  } else if (osState.wallpaperMode == "gradient" && thm.WALLPAPER_GRADIENTS[osState.wallpaperGradient] != null) {
+    deskBg = thm.WALLPAPER_GRADIENTS[osState.wallpaperGradient]
+  }
+  return {
+    name: base.name,
+    desktopBg: deskBg,
+    surface: surfBg,
+    surfaceSolid: base.surfaceSolid,
+    headerBg: base.headerBg,
+    cardBg: base.cardBg,
+    fg: base.fg,
+    muted: base.muted,
+    border: bdr,
+    accent: acc,
+    accent2: acc2,
+    accentSoft: accSoft,
+    accentBorder: accBdr,
+    glow: glw,
+    userBubbleBg: base.userBubbleBg
+  }
+}
+
+fn pick(cond, a, b) {
+  if (cond) { return a }
+  return b
+}
+
+fn glowProp(th) {
+  if (osState.reactiveLighting == 1) { return th.glow }
+  return 0
+}
+
+fn animMs(ms) {
+  if (osState.reduceMotion == 1) { return 0 }
+  return ms
+}
+
+fn edgeProxFade(forceActive) {
+  if (osState.edgeAlwaysVisible == 1) { return 0 }
+  return pick(forceActive, 0, 1)
+}
+
+fn edgeProxDist() {
+  if (osState.edgeProximity != null && osState.edgeProximity >= 40) { return osState.edgeProximity }
+  return 115
+}
+
+fn formatClock(t) {
+  if (osState.clock24h == 1) { return t.time24 }
+  return t.localTime
+}
+
+fn formatDate(t) {
+  let fmt = to_str(osState.dateFormat)
+  if (fmt == "ISO" || fmt == "YMD") {
+    let parts = str.split(to_str(t.iso), "T")
+    if (len(parts) > 0) { return parts[0] }
+  }
+  if (fmt == "DMY") {
+    let p = str.split(to_str(t.date), "/")
+    if (len(p) == 3) { return p[1] + "/" + p[0] + "/" + p[2] }
+  }
+  return t.date
+}
+
+fn shaderSpeedMult() {
+  if (osState.shaderSpeed == "calm") { return 0.35 }
+  if (osState.shaderSpeed == "dynamic") { return 2.2 }
+  return 1.0
+}
+
+fn logEvent(cat, msg) {
+  let t = sys.time()
+  push(osState.eventLog, { ts: formatClock(t), cat: cat, msg: msg })
+  if (len(osState.eventLog) > 40) {
+    osState.eventLog = slice(osState.eventLog, len(osState.eventLog) - 40, len(osState.eventLog))
+  }
+}
+
+fn getAppPerm(appId, key) {
+  if (osState.appPerms == null) { return 1 }
+  let ap = osState.appPerms[appId]
+  if (ap == null || ap[key] == null) { return 1 }
+  return ap[key]
+}
+
+fn toggleAppPerm(appId, key) {
+  if (osState.appPerms == null) { osState.appPerms = {} }
+  let ap = osState.appPerms[appId]
+  if (ap == null) { ap = { net: 1, fs: 1, nvram: 1, clip: 1, mic: 1 } }
+  let cur = ap[key]
+  if (cur == null) { cur = 1 }
+  ap[key] = pick(cur == 1, 0, 1)
+  osState.appPerms[appId] = ap
+  logEvent("PERMS", appId + " " + key + " -> " + pick(ap[key] == 1, "ALLOW", "DENY"))
+  saveOsState()
+  requestRender()
+}
+
+fn runGuardianScan(fullScan) {
+  let dirs = ["system_apps", "apps"]
+  if (fullScan == 1) {
+    dirs = ["system_apps", "apps", "documents", "downloads"]
+  }
+  let threats = []
+  let clean = 0
+  for d in dirs {
+    let ls = sys.fs.list(d)
+    if (ls != null && ls.entries != null) {
+      for ent in ls.entries {
+        if (ent.type == "file" && str.ends(str.lower(ent.name), ".poly") == 1) {
+          let src = sys.fs.read(ent.path)
+          if (src != null) {
+            let flags = []
+            if (str.contains(src, "http.") == 1) { push(flags, "http.*") }
+            if (str.contains(src, "sys.fs.delete") == 1) { push(flags, "fs.delete") }
+            if (str.contains(src, "sys.nvram.set") == 1 && d == "apps") { push(flags, "nvram.write") }
+            if (str.contains(src, "sys.exec") == 1 && d == "apps") { push(flags, "sys.exec") }
+            let isCore = (d == "system_apps")
+            let minFlags = pick(osState.guardianStrictness == "paranoid", 1, pick(osState.guardianStrictness == "strict", 2, 3))
+            if (!isCore && len(flags) >= minFlags) {
+              push(threats, { path: ent.path, name: ent.name, reason: str.join(flags, ", "), risk: pick(len(flags) >= 2, "HIGH", "REVIEW") })
+            } else {
+              clean = clean + 1
+            }
+          }
+        }
+      }
+    }
+  }
+  let t = sys.time()
+  osState.guardianLastScan = formatClock(t) + " · " + formatDate(t)
+  osState.guardianCleanCount = clean
+  osState.guardianThreats = threats
+  let modeLbl = pick(fullScan == 1, "Full Scan", "Quick Scan")
+  logEvent("GUARDIAN", modeLbl + ": " + to_str(clean) + " clean, " + to_str(len(threats)) + " flagged")
+  saveOsState()
+  pushNote("POLYON Guardian", modeLbl + " complete: " + to_str(clean) + " clean, " + to_str(len(threats)) + " flagged.")
+  requestRender()
+}
+
+fn quarantineFile(relPath, reason) {
+  let src = sys.fs.read(relPath)
+  if (src == null) { return }
+  let parts = str.split(relPath, "/")
+  let fname = parts[len(parts) - 1]
+  let qDir = "quarantine"
+  if (osState.saveLocations != null && osState.saveLocations.quarantine != null) { qDir = osState.saveLocations.quarantine }
+  let qPath = qDir + "/" + fname + ".qdat"
+  sys.fs.mkdir(qDir)
+  sys.fs.write(qPath, src)
+  sys.fs.delete(relPath)
+  let t = sys.time()
+  push(osState.quarantineItems, { name: fname, origPath: relPath, qPath: qPath, reason: reason, ts: formatClock(t) })
+  let rem = []
+  for th in osState.guardianThreats {
+    if (th.path != relPath) { push(rem, th) }
+  }
+  osState.guardianThreats = rem
+  logEvent("QUARANTINE", "Isolated " + relPath + " -> " + qPath)
+  saveOsState()
+  pushNote("Quarantined", fname + " moved to Virtual C:\\" + qDir + "\\")
+  requestRender()
+}
+
+fn restoreQuarantined(idx) {
+  if (idx < 0 || idx >= len(osState.quarantineItems)) { return }
+  let it = osState.quarantineItems[idx]
+  let src = sys.fs.read(it.qPath)
+  if (src != null) {
+    sys.fs.write(it.origPath, src)
+    sys.fs.delete(it.qPath)
+  }
+  let next = []
+  let i = 0
+  for q in osState.quarantineItems {
+    if (i != idx) { push(next, q) }
+    i = i + 1
+  }
+  osState.quarantineItems = next
+  logEvent("QUARANTINE", "Restored " + it.origPath)
+  saveOsState()
+  pushNote("Restored", it.name + " restored from Quarantine.")
+  requestRender()
+}
+
+fn isGameModeSuppressing() {
+  if (osState.gameMode != 1) { return 0 }
+  for w in osState.windows {
+    if (w.maximized == 1 && w.minimized == 0) { return 1 }
+  }
+  return 0
+}
+
+fn pushNote(title, body) {
+  let t = sys.time()
+  push(osState.notifications, { ts: formatClock(t), title: title, body: body })
+  if (len(osState.notifications) > 14) {
+    osState.notifications = slice(osState.notifications, len(osState.notifications) - 14, len(osState.notifications))
+  }
+  osState.unreadAlerts = osState.unreadAlerts + 1
+  if (osState.perfMode != "DND" && osState.toastEnabled == 1 && isGameModeSuppressing() == 0) {
+    osState.toastSeq = osState.toastSeq + 1
+    osState.toast = { title: title, body: body, seq: osState.toastSeq }
+    if (osState.sound == 1 && osState.notifSound == 1 && osState.volume > 0) {
+      let volMult = (osState.volume / 100) * pick(osState.audioDucking == 1 && osState.mediaPlaying == 1, 0.14, 0.22)
+      try { audio.tone(880, 52, volMult) } catch (e) {}
+    }
+  }
+}
+
+fn saveOsState() {
+  let payload = {
+    pageCount: osState.pageCount,
+    workspaceCount: osState.workspaceCount,
+    themeId: osState.themeId,
+    dockMode: osState.dockMode,
+    dockEdge: osState.dockEdge,
+    dockY: osState.dockY,
+    dockYRatio: osState.dockYRatio,
+    winRadius: osState.winRadius,
+    floatDepth: osState.floatDepth,
+    hudGrid: osState.hudGrid,
+    reactiveLighting: osState.reactiveLighting,
+    wifi: osState.wifi,
+    bt: osState.bt,
+    mic: osState.mic,
+    sound: osState.sound,
+    perfMode: osState.perfMode,
+    brightness: osState.brightness,
+    volume: osState.volume,
+    mediaVideoPreview: osState.mediaVideoPreview,
+    tiles: osState.tiles,
+    snapshots: osState.snapshots,
+    wallpaperShader: osState.wallpaperShader,
+    lockMode: osState.lockMode,
+    lockHash: osState.lockHash,
+    lockSalt: osState.lockSalt,
+    lockPatternN: osState.lockPatternN,
+    lockHidePattern: osState.lockHidePattern,
+    lockAutoSubmit: osState.lockAutoSubmit,
+    lockPinLen: osState.lockPinLen,
+    appVolumes: osState.appVolumes,
+    accountName: osState.accountName,
+    accountIcon: osState.accountIcon,
+    airplaneMode: osState.airplaneMode,
+    httpPolicy: osState.httpPolicy,
+    scrollSpeed: osState.scrollSpeed,
+    naturalScroll: osState.naturalScroll,
+    edgeAlwaysVisible: osState.edgeAlwaysVisible,
+    edgeProximity: osState.edgeProximity,
+    nightLight: osState.nightLight,
+    nightWarmth: osState.nightWarmth,
+    uiScale: osState.uiScale,
+    frameCap: osState.frameCap,
+    customAccent: osState.customAccent,
+    glowStrength: osState.glowStrength,
+    glassOpacity: osState.glassOpacity,
+    shaderSpeed: osState.shaderSpeed,
+    micGain: osState.micGain,
+    audioDucking: osState.audioDucking,
+    toastEnabled: osState.toastEnabled,
+    toastDurationSec: osState.toastDurationSec,
+    notifSound: osState.notifSound,
+    hideLockNotifs: osState.hideLockNotifs,
+    showTaskbarClock: osState.showTaskbarClock,
+    showDesktopBtn: osState.showDesktopBtn,
+    snapEnabled: osState.snapEnabled,
+    snapPopupEnabled: osState.snapPopupEnabled,
+    dblClickMax: osState.dblClickMax,
+    marqueeEnabled: osState.marqueeEnabled,
+    pageDotsAutoHide: osState.pageDotsAutoHide,
+    gameMode: osState.gameMode,
+    perfHud: osState.perfHud,
+    jitEnabled: osState.jitEnabled,
+    fpuQuality: osState.fpuQuality,
+    aiContextAware: osState.aiContextAware,
+    aiSaveHistory: osState.aiSaveHistory,
+    aiMaxTurns: osState.aiMaxTurns,
+    aiHwAccess: osState.aiHwAccess,
+    startupApps: osState.startupApps,
+    autoCleanTemp: osState.autoCleanTemp,
+    storageWarnPct: osState.storageWarnPct,
+    uacRequired: osState.uacRequired,
+    clipboardEnabled: osState.clipboardEnabled,
+    lockMaxAttempts: osState.lockMaxAttempts,
+    autoLockMins: osState.autoLockMins,
+    clock24h: osState.clock24h,
+    dateFormat: osState.dateFormat,
+    reduceMotion: osState.reduceMotion,
+    highContrast: osState.highContrast,
+    focusRingVisible: osState.focusRingVisible,
+    osVersion: osState.osVersion,
+    autoUpdateCheck: osState.autoUpdateCheck,
+    updateChannel: osState.updateChannel,
+    lastUpdateCheck: osState.lastUpdateCheck,
+    updateFeedUrl: osState.updateFeedUrl,
+    updateRequireSig: osState.updateRequireSig,
+    updateSigningKey: osState.updateSigningKey,
+    updateActiveStart: osState.updateActiveStart,
+    updateActiveEnd: osState.updateActiveEnd,
+    updateScheduledHour: osState.updateScheduledHour,
+    updateRemindEnabled: osState.updateRemindEnabled,
+    updateAutoAsk: osState.updateAutoAsk,
+    updateAiManage: osState.updateAiManage,
+    defaultApps: osState.defaultApps,
+    saveLocations: osState.saveLocations,
+    appPerms: osState.appPerms,
+    guardianStrictness: osState.guardianStrictness,
+    guardianAutoScan: osState.guardianAutoScan,
+    guardianLastScan: osState.guardianLastScan,
+    guardianCleanCount: osState.guardianCleanCount,
+    quarantineItems: osState.quarantineItems
+  }
+  sys.nvram.set("polyon_os_v30", json.stringify(payload))
+  saveOsStateExt()
+  sys.nvram.set("hw_airplaneMode", osState.airplaneMode)
+  sys.nvram.set("hw_httpPolicy", osState.httpPolicy)
+  sys.nvram.set("hw_scrollSpeed", osState.scrollSpeed)
+  sys.nvram.set("hw_naturalScroll", osState.naturalScroll)
+  sys.nvram.set("hw_focusRingVisible", osState.focusRingVisible)
+  sys.nvram.set("hw_jitEnabled", osState.jitEnabled)
+  sys.nvram.set("hw_fpuQuality", osState.fpuQuality)
+  sys.nvram.set("hw_uiScale", osState.uiScale)
+  sys.nvram.set("hw_glowStrength", osState.glowStrength)
+  sys.nvram.set("hw_shaderSpeed", osState.shaderSpeed)
+  sys.nvram.set("hw_micGain", osState.micGain)
+  sys.nvram.set("hw_audioDucking", osState.audioDucking)
+  sys.nvram.set("hw_notifSound", osState.notifSound)
+}
+
+fn saveAiHistory() {
+  if (osState.aiSaveHistory != 1) { return }
+  try {
+    let cap = pick(osState.aiMaxTurns != null && osState.aiMaxTurns >= 6, osState.aiMaxTurns, 30)
+    let keep = osState.aiChat
+    if (len(keep) > cap) {
+      keep = slice(keep, len(keep) - cap, len(keep))
+      osState.aiChat = keep
+    }
+    sys.fs.write("ai_history.tmem", json.stringify(keep))
+  } catch (e) {
+    // Non-fatal if Virtual C: write skipped
+  }
+}
+
+fn loadAiHistory() {
+  try {
+    let raw = sys.fs.read("ai_history.tmem")
+    if (raw != null && len(to_str(raw)) > 4) {
+      let arr = json.parse(to_str(raw))
+      if (arr != null && len(arr) > 0) {
+        osState.aiChat = arr
+      }
+    }
+  } catch (e) {
+    // Fresh chat history
+  }
+}
+
+fn saveOsStateExt() {
+  let ext = {
+    wallpaperMode: osState.wallpaperMode,
+    wallpaperSolidColor: osState.wallpaperSolidColor,
+    wallpaperGradient: osState.wallpaperGradient,
+    wallpaperImagePath: osState.wallpaperImagePath,
+    wallpaperFit: osState.wallpaperFit,
+    transparencyEffects: osState.transparencyEffects,
+    accentOnTitlebar: osState.accentOnTitlebar,
+    accentOnDock: osState.accentOnDock,
+    lockClockStyle: osState.lockClockStyle,
+    lockShowWallpaper: osState.lockShowWallpaper,
+    lockShowFacts: osState.lockShowFacts,
+    uiFontFamily: osState.uiFontFamily,
+    fontScalePct: osState.fontScalePct,
+    drawerLayout: osState.drawerLayout,
+    drawerShowRecent: osState.drawerShowRecent,
+    drawerShowSearch: osState.drawerShowSearch,
+    displayOrientation: osState.displayOrientation,
+    colorProfile: osState.colorProfile,
+    vrrEnabled: osState.vrrEnabled,
+    hwGpuSched: osState.hwGpuSched,
+    nightLightSchedule: osState.nightLightSchedule,
+    outputDevice: osState.outputDevice,
+    inputDevice: osState.inputDevice,
+    audioBalance: osState.audioBalance,
+    monoAudio: osState.monoAudio,
+    spatialSound: osState.spatialSound,
+    sampleRate: osState.sampleRate,
+    noiseSuppression: osState.noiseSuppression,
+    startupChime: osState.startupChime,
+    dndAutoFullscreen: osState.dndAutoFullscreen,
+    dndAutoGaming: osState.dndAutoGaming,
+    focusMinutes: osState.focusMinutes,
+    focusActive: osState.focusActive,
+    focusHideBadges: osState.focusHideBadges,
+    screenDimMins: osState.screenDimMins,
+    sleepMins: osState.sleepMins,
+    powerBtnAction: osState.powerBtnAction,
+    storageSense: osState.storageSense,
+    storageSenseFreq: osState.storageSenseFreq,
+    cleanTempDays: osState.cleanTempDays,
+    snapMaster: osState.snapMaster,
+    snapAssistOn: osState.snapAssistOn,
+    snapDragTop: osState.snapDragTop,
+    altTabScope: osState.altTabScope,
+    windowShakeMin: osState.windowShakeMin,
+    showTaskbarBadges: osState.showTaskbarBadges,
+    btDiscoverable: osState.btDiscoverable,
+    mousePrimary: osState.mousePrimary,
+    mouseSpeed: osState.mouseSpeed,
+    mouseScrollLines: osState.mouseScrollLines,
+    mousePrecision: osState.mousePrecision,
+    tapToClick: osState.tapToClick,
+    keyRepeatDelay: osState.keyRepeatDelay,
+    keyRepeatRate: osState.keyRepeatRate,
+    autoCorrect: osState.autoCorrect,
+    usbMountPolicy: osState.usbMountPolicy,
+    wifiRandomMac: osState.wifiRandomMac,
+    wifiAutoConnect: osState.wifiAutoConnect,
+    ethernetIpMode: osState.ethernetIpMode,
+    ethernet: osState.ethernet,
+    dnsMode: osState.dnsMode,
+    firewallLevel: osState.firewallLevel,
+    recentSettings: osState.recentSettings,
+    recentSearches: osState.recentSearches,
+    hotspotEnabled: osState.hotspotEnabled,
+    vpnEnabled: osState.vpnEnabled,
+    vpnProfile: osState.vpnProfile,
+    blockTelemetry: osState.blockTelemetry,
+    clockShowSeconds: osState.clockShowSeconds,
+    autoTimeSync: osState.autoTimeSync,
+    timeZone: osState.timeZone,
+    displayLang: osState.displayLang,
+    keyboardLayout: osState.keyboardLayout,
+    gameMode: osState.gameMode,
+    gameBarHud: osState.gameBarHud,
+    captureFormat: osState.captureFormat,
+    pointerSize: osState.pointerSize,
+    pointerTint: osState.pointerTint,
+    colorFilter: osState.colorFilter,
+    flashOnAlert: osState.flashOnAlert,
+    stickyKeys: osState.stickyKeys,
+    filterKeys: osState.filterKeys,
+    liveCaptions: osState.liveCaptions,
+    telemetryLevel: osState.telemetryLevel,
+    activityHistory: osState.activityHistory,
+    appInstallPolicy: osState.appInstallPolicy,
+    pauseUpdates: osState.pauseUpdates,
+    activeHours: osState.activeHours,
+    autoDownloadUpd: osState.autoDownloadUpd,
+    biosFirmwareUpd: osState.biosFirmwareUpd
+  }
+  sys.nvram.set("os_state_ext_v29", json.stringify(ext))
+}
+
+fn loadOsStateExt() {
+  let raw = sys.nvram.get("os_state_ext_v29")
+  if (raw != null && len(to_str(raw)) > 2) {
+    let e = json.parse(to_str(raw))
+    if (e != null) {
+      if (e.wallpaperMode != null) { osState.wallpaperMode = e.wallpaperMode }
+      if (e.wallpaperSolidColor != null) { osState.wallpaperSolidColor = e.wallpaperSolidColor }
+      if (e.wallpaperGradient != null) { osState.wallpaperGradient = e.wallpaperGradient }
+      if (e.wallpaperImagePath != null) { osState.wallpaperImagePath = e.wallpaperImagePath }
+      if (e.wallpaperFit != null) { osState.wallpaperFit = e.wallpaperFit }
+      if (e.transparencyEffects != null) { osState.transparencyEffects = e.transparencyEffects }
+      if (e.accentOnTitlebar != null) { osState.accentOnTitlebar = e.accentOnTitlebar }
+      if (e.accentOnDock != null) { osState.accentOnDock = e.accentOnDock }
+      if (e.lockClockStyle != null) { osState.lockClockStyle = e.lockClockStyle }
+      if (e.lockShowWallpaper != null) { osState.lockShowWallpaper = e.lockShowWallpaper }
+      if (e.lockShowFacts != null) { osState.lockShowFacts = e.lockShowFacts }
+      if (e.uiFontFamily != null) { osState.uiFontFamily = e.uiFontFamily }
+      if (e.fontScalePct != null) { osState.fontScalePct = e.fontScalePct }
+      if (e.drawerLayout != null) { osState.drawerLayout = e.drawerLayout }
+      if (e.drawerShowRecent != null) { osState.drawerShowRecent = e.drawerShowRecent }
+      if (e.drawerShowSearch != null) { osState.drawerShowSearch = e.drawerShowSearch }
+      if (e.displayOrientation != null) { osState.displayOrientation = e.displayOrientation }
+      if (e.colorProfile != null) { osState.colorProfile = e.colorProfile }
+      if (e.vrrEnabled != null) { osState.vrrEnabled = e.vrrEnabled }
+      if (e.hwGpuSched != null) { osState.hwGpuSched = e.hwGpuSched }
+      if (e.nightLightSchedule != null) { osState.nightLightSchedule = e.nightLightSchedule }
+      if (e.outputDevice != null) { osState.outputDevice = e.outputDevice }
+      if (e.inputDevice != null) { osState.inputDevice = e.inputDevice }
+      if (e.audioBalance != null) { osState.audioBalance = e.audioBalance }
+      if (e.monoAudio != null) { osState.monoAudio = e.monoAudio }
+      if (e.spatialSound != null) { osState.spatialSound = e.spatialSound }
+      if (e.sampleRate != null) { osState.sampleRate = e.sampleRate }
+      if (e.noiseSuppression != null) { osState.noiseSuppression = e.noiseSuppression }
+      if (e.startupChime != null) { osState.startupChime = e.startupChime }
+      if (e.dndAutoFullscreen != null) { osState.dndAutoFullscreen = e.dndAutoFullscreen }
+      if (e.dndAutoGaming != null) { osState.dndAutoGaming = e.dndAutoGaming }
+      if (e.focusMinutes != null) { osState.focusMinutes = e.focusMinutes }
+      if (e.focusActive != null) { osState.focusActive = e.focusActive }
+      if (e.focusHideBadges != null) { osState.focusHideBadges = e.focusHideBadges }
+      if (e.screenDimMins != null) { osState.screenDimMins = e.screenDimMins }
+      if (e.sleepMins != null) { osState.sleepMins = e.sleepMins }
+      if (e.powerBtnAction != null) { osState.powerBtnAction = e.powerBtnAction }
+      if (e.storageSense != null) { osState.storageSense = e.storageSense }
+      if (e.storageSenseFreq != null) { osState.storageSenseFreq = e.storageSenseFreq }
+      if (e.cleanTempDays != null) { osState.cleanTempDays = e.cleanTempDays }
+      if (e.snapMaster != null) { osState.snapMaster = e.snapMaster }
+      if (e.snapAssistOn != null) { osState.snapAssistOn = e.snapAssistOn }
+      if (e.snapDragTop != null) { osState.snapDragTop = e.snapDragTop }
+      if (e.altTabScope != null) { osState.altTabScope = e.altTabScope }
+      if (e.windowShakeMin != null) { osState.windowShakeMin = e.windowShakeMin }
+      if (e.showTaskbarBadges != null) { osState.showTaskbarBadges = e.showTaskbarBadges }
+      if (e.btDiscoverable != null) { osState.btDiscoverable = e.btDiscoverable }
+      if (e.mousePrimary != null) { osState.mousePrimary = e.mousePrimary }
+      if (e.mouseSpeed != null) { osState.mouseSpeed = e.mouseSpeed }
+      if (e.mouseScrollLines != null) { osState.mouseScrollLines = e.mouseScrollLines }
+      if (e.mousePrecision != null) { osState.mousePrecision = e.mousePrecision }
+      if (e.tapToClick != null) { osState.tapToClick = e.tapToClick }
+      if (e.keyRepeatDelay != null) { osState.keyRepeatDelay = e.keyRepeatDelay }
+      if (e.keyRepeatRate != null) { osState.keyRepeatRate = e.keyRepeatRate }
+      if (e.autoCorrect != null) { osState.autoCorrect = e.autoCorrect }
+      if (e.usbMountPolicy != null) { osState.usbMountPolicy = e.usbMountPolicy }
+      if (e.wifiRandomMac != null) { osState.wifiRandomMac = e.wifiRandomMac }
+      if (e.wifiAutoConnect != null) { osState.wifiAutoConnect = e.wifiAutoConnect }
+      if (e.ethernetIpMode != null) { osState.ethernetIpMode = e.ethernetIpMode }
+      if (e.ethernet != null) { osState.ethernet = e.ethernet }
+      if (e.dnsMode != null) { osState.dnsMode = e.dnsMode }
+      if (e.firewallLevel != null) { osState.firewallLevel = e.firewallLevel }
+      if (e.recentSettings != null) { osState.recentSettings = e.recentSettings }
+      if (e.recentSearches != null) { osState.recentSearches = e.recentSearches }
+      if (e.hotspotEnabled != null) { osState.hotspotEnabled = e.hotspotEnabled }
+      if (e.vpnEnabled != null) { osState.vpnEnabled = e.vpnEnabled }
+      if (e.vpnProfile != null) { osState.vpnProfile = e.vpnProfile }
+      if (e.blockTelemetry != null) { osState.blockTelemetry = e.blockTelemetry }
+      if (e.clockShowSeconds != null) { osState.clockShowSeconds = e.clockShowSeconds }
+      if (e.autoTimeSync != null) { osState.autoTimeSync = e.autoTimeSync }
+      if (e.timeZone != null) { osState.timeZone = e.timeZone }
+      if (e.displayLang != null) { osState.displayLang = e.displayLang }
+      if (e.keyboardLayout != null) { osState.keyboardLayout = e.keyboardLayout }
+      if (e.gameMode != null) { osState.gameMode = e.gameMode }
+      if (e.gameBarHud != null) { osState.gameBarHud = e.gameBarHud }
+      if (e.captureFormat != null) { osState.captureFormat = e.captureFormat }
+      if (e.pointerSize != null) { osState.pointerSize = e.pointerSize }
+      if (e.pointerTint != null) { osState.pointerTint = e.pointerTint }
+      if (e.colorFilter != null) { osState.colorFilter = e.colorFilter }
+      if (e.flashOnAlert != null) { osState.flashOnAlert = e.flashOnAlert }
+      if (e.stickyKeys != null) { osState.stickyKeys = e.stickyKeys }
+      if (e.filterKeys != null) { osState.filterKeys = e.filterKeys }
+      if (e.liveCaptions != null) { osState.liveCaptions = e.liveCaptions }
+      if (e.telemetryLevel != null) { osState.telemetryLevel = e.telemetryLevel }
+      if (e.activityHistory != null) { osState.activityHistory = e.activityHistory }
+      if (e.appInstallPolicy != null) { osState.appInstallPolicy = e.appInstallPolicy }
+      if (e.pauseUpdates != null) { osState.pauseUpdates = e.pauseUpdates }
+      if (e.activeHours != null) { osState.activeHours = e.activeHours }
+      if (e.autoDownloadUpd != null) { osState.autoDownloadUpd = e.autoDownloadUpd }
+      if (e.biosFirmwareUpd != null) { osState.biosFirmwareUpd = e.biosFirmwareUpd }
+    }
+  }
+}
+
+fn loadOsState() {
+  let raw = sys.nvram.get("polyon_os_v30")
+  if (raw == null || len(to_str(raw)) <= 4) {
+    raw = sys.nvram.get("polyon_os_v21")
+  }
+  if (raw != null && len(to_str(raw)) > 4) {
+    try {
+      let d = json.parse(to_str(raw))
+      if (d != null) {
+        if (d.pageCount != null)         { osState.pageCount = d.pageCount }
+        if (d.workspaceCount != null)    { osState.workspaceCount = d.workspaceCount }
+        if (d.themeId != null)           { osState.themeId = d.themeId }
+        if (d.dockMode != null)          { osState.dockMode = d.dockMode }
+        if (d.dockEdge != null)          { osState.dockEdge = d.dockEdge }
+        if (d.dockY != null)             { osState.dockY = d.dockY }
+        if (d.dockYRatio != null)        { osState.dockYRatio = d.dockYRatio }
+        if (d.winRadius != null)         { osState.winRadius = d.winRadius }
+        if (d.floatDepth != null)        { osState.floatDepth = d.floatDepth }
+        if (d.hudGrid != null)           { osState.hudGrid = d.hudGrid }
+        if (d.reactiveLighting != null)  { osState.reactiveLighting = d.reactiveLighting }
+        if (d.wifi != null)              { osState.wifi = d.wifi }
+        if (d.bt != null)                { osState.bt = d.bt }
+        if (d.mic != null)               { osState.mic = d.mic }
+        if (d.sound != null)             { osState.sound = d.sound }
+        if (d.perfMode != null)          { osState.perfMode = d.perfMode }
+        if (d.brightness != null)        { osState.brightness = d.brightness }
+        if (d.volume != null)            { osState.volume = d.volume }
+        if (d.mediaVideoPreview != null) { osState.mediaVideoPreview = d.mediaVideoPreview }
+        if (d.tiles != null)             { osState.tiles = d.tiles }
+        if (d.snapshots != null)         { osState.snapshots = d.snapshots }
+        if (d.wallpaperShader != null)   { osState.wallpaperShader = d.wallpaperShader }
+        if (d.lockMode != null)          { osState.lockMode = d.lockMode }
+        if (d.lockHash != null)          { osState.lockHash = d.lockHash }
+        if (d.lockSalt != null)          { osState.lockSalt = d.lockSalt }
+        if (d.lockPatternN != null)      { osState.lockPatternN = d.lockPatternN }
+        if (d.lockHidePattern != null)   { osState.lockHidePattern = d.lockHidePattern }
+        if (d.lockAutoSubmit != null)    { osState.lockAutoSubmit = d.lockAutoSubmit }
+        if (d.lockPinLen != null)        { osState.lockPinLen = d.lockPinLen }
+        if (d.appVolumes != null)        { osState.appVolumes = d.appVolumes }
+        if (d.accountName != null)       { osState.accountName = d.accountName }
+        if (d.accountIcon != null)       { osState.accountIcon = d.accountIcon }
+        if (d.airplaneMode != null)      { osState.airplaneMode = d.airplaneMode }
+        if (d.httpPolicy != null)        { osState.httpPolicy = d.httpPolicy }
+        if (d.scrollSpeed != null)       { osState.scrollSpeed = d.scrollSpeed }
+        if (d.naturalScroll != null)     { osState.naturalScroll = d.naturalScroll }
+        if (d.edgeAlwaysVisible != null) { osState.edgeAlwaysVisible = d.edgeAlwaysVisible }
+        if (d.edgeProximity != null)     { osState.edgeProximity = d.edgeProximity }
+        if (d.nightLight != null)        { osState.nightLight = d.nightLight }
+        if (d.nightWarmth != null)       { osState.nightWarmth = d.nightWarmth }
+        if (d.uiScale != null)           { osState.uiScale = d.uiScale }
+        if (d.frameCap != null)          { osState.frameCap = d.frameCap }
+        if (d.customAccent != null)      { osState.customAccent = d.customAccent }
+        if (d.glowStrength != null)      { osState.glowStrength = d.glowStrength }
+        if (d.glassOpacity != null)      { osState.glassOpacity = d.glassOpacity }
+        if (d.shaderSpeed != null)       { osState.shaderSpeed = d.shaderSpeed }
+        if (d.micGain != null)           { osState.micGain = d.micGain }
+        if (d.audioDucking != null)      { osState.audioDucking = d.audioDucking }
+        if (d.toastEnabled != null)      { osState.toastEnabled = d.toastEnabled }
+        if (d.toastDurationSec != null)  { osState.toastDurationSec = d.toastDurationSec }
+        if (d.notifSound != null)        { osState.notifSound = d.notifSound }
+        if (d.hideLockNotifs != null)    { osState.hideLockNotifs = d.hideLockNotifs }
+        if (d.showTaskbarClock != null)  { osState.showTaskbarClock = d.showTaskbarClock }
+        if (d.showDesktopBtn != null)    { osState.showDesktopBtn = d.showDesktopBtn }
+        if (d.snapEnabled != null)       { osState.snapEnabled = d.snapEnabled }
+        if (d.snapPopupEnabled != null)  { osState.snapPopupEnabled = d.snapPopupEnabled }
+        if (d.dblClickMax != null)       { osState.dblClickMax = d.dblClickMax }
+        if (d.marqueeEnabled != null)    { osState.marqueeEnabled = d.marqueeEnabled }
+        if (d.pageDotsAutoHide != null)  { osState.pageDotsAutoHide = d.pageDotsAutoHide }
+        if (d.gameMode != null)          { osState.gameMode = d.gameMode }
+        if (d.perfHud != null)           { osState.perfHud = d.perfHud }
+        if (d.jitEnabled != null)        { osState.jitEnabled = d.jitEnabled }
+        if (d.fpuQuality != null)        { osState.fpuQuality = d.fpuQuality }
+        if (d.aiContextAware != null)    { osState.aiContextAware = d.aiContextAware }
+        if (d.aiSaveHistory != null)     { osState.aiSaveHistory = d.aiSaveHistory }
+        if (d.aiMaxTurns != null)        { osState.aiMaxTurns = d.aiMaxTurns }
+        if (d.aiHwAccess != null)        { osState.aiHwAccess = d.aiHwAccess }
+        if (d.startupApps != null)       { osState.startupApps = d.startupApps }
+        if (d.autoCleanTemp != null)     { osState.autoCleanTemp = d.autoCleanTemp }
+        if (d.storageWarnPct != null)    { osState.storageWarnPct = d.storageWarnPct }
+        if (d.uacRequired != null)       { osState.uacRequired = d.uacRequired }
+        if (d.clipboardEnabled != null)  { osState.clipboardEnabled = d.clipboardEnabled }
+        if (d.lockMaxAttempts != null)   { osState.lockMaxAttempts = d.lockMaxAttempts }
+        if (d.autoLockMins != null)      { osState.autoLockMins = d.autoLockMins }
+        if (d.clock24h != null)          { osState.clock24h = d.clock24h }
+        if (d.dateFormat != null)        { osState.dateFormat = d.dateFormat }
+        if (d.reduceMotion != null)      { osState.reduceMotion = d.reduceMotion }
+        if (d.highContrast != null)      { osState.highContrast = d.highContrast }
+        if (d.focusRingVisible != null)  { osState.focusRingVisible = d.focusRingVisible }
+        if (d.osVersion != null)         { osState.osVersion = d.osVersion }
+        if (d.autoUpdateCheck != null)   { osState.autoUpdateCheck = d.autoUpdateCheck }
+        if (d.updateChannel != null)     { osState.updateChannel = d.updateChannel }
+        if (d.lastUpdateCheck != null)   { osState.lastUpdateCheck = d.lastUpdateCheck }
+        if (d.updateFeedUrl != null)     { osState.updateFeedUrl = d.updateFeedUrl }
+        if (d.updateRequireSig != null)  { osState.updateRequireSig = d.updateRequireSig }
+        if (d.updateSigningKey != null)  { osState.updateSigningKey = d.updateSigningKey }
+        if (d.updateActiveStart != null) { osState.updateActiveStart = d.updateActiveStart }
+        if (d.updateActiveEnd != null)   { osState.updateActiveEnd = d.updateActiveEnd }
+        if (d.updateScheduledHour != null) { osState.updateScheduledHour = d.updateScheduledHour }
+        if (d.updateRemindEnabled != null) { osState.updateRemindEnabled = d.updateRemindEnabled }
+        if (d.updateAutoAsk != null)     { osState.updateAutoAsk = d.updateAutoAsk }
+        if (d.updateAiManage != null)    { osState.updateAiManage = d.updateAiManage }
+        if (d.defaultApps != null)       { osState.defaultApps = d.defaultApps }
+        if (d.saveLocations != null)     { osState.saveLocations = d.saveLocations }
+        if (d.appPerms != null)          { osState.appPerms = d.appPerms }
+        if (d.guardianStrictness != null){ osState.guardianStrictness = d.guardianStrictness }
+        if (d.guardianAutoScan != null)  { osState.guardianAutoScan = d.guardianAutoScan }
+        if (d.guardianLastScan != null)  { osState.guardianLastScan = d.guardianLastScan }
+        if (d.guardianCleanCount != null){ osState.guardianCleanCount = d.guardianCleanCount }
+        if (d.quarantineItems != null)   { osState.quarantineItems = d.quarantineItems }
+      }
+    } catch (e) {
+      pushNote("NVRAM Fresh", "Initialized POLYON OS Phase 2 layout.")
+    }
+  }
+  osState.dockEdge = "right"
+  if (osState.pageCount < 1) { osState.pageCount = 1 }
+  if (osState.workspaceCount < 1) { osState.workspaceCount = 1 }
+  loadOsStateExt()
+  loadAiHistory()
+  loadClipboard()
+  sys.nvram.set("hw_uiScale", osState.uiScale)
+  sys.nvram.set("hw_glowStrength", osState.glowStrength)
+  sys.nvram.set("hw_focusRingVisible", osState.focusRingVisible)
+  sys.nvram.set("hw_jitEnabled", osState.jitEnabled)
+  sys.nvram.set("hw_scrollSpeed", osState.scrollSpeed)
+  sys.nvram.set("hw_naturalScroll", osState.naturalScroll)
+  if (kernel.ensureCoreCert != null) { kernel.ensureCoreCert() }
+}
+
+fn saveClipboard() {
+  try {
+    sys.fs.write("clipboard.pdat", json.stringify(osState.clipItems))
+  } catch (e) {}
+}
+
+fn loadClipboard() {
+  try {
+    let raw = sys.fs.read("clipboard.pdat")
+    if (raw != null && len(to_str(raw)) > 2) {
+      let arr = json.parse(to_str(raw))
+      if (arr != null) { osState.clipItems = arr }
+    }
+  } catch (e) {}
+}
+
+fn pushClipboard(kind, label, content) {
+  if (osState.clipboardEnabled != 1) { return }
+  let cStr = to_str(content)
+  if (len(cStr) == 0) { return }
+  let t = sys.time()
+  let next = [{ kind: kind, label: label, content: cStr, ts: t.localTime }]
+  for it in osState.clipItems {
+    if (it.content != cStr && len(next) < 5) {
+      push(next, it)
+    }
+  }
+  osState.clipItems = next
+  saveClipboard()
+  pushNote("Clipboard (" + to_str(len(osState.clipItems)) + "/5)", "Copied: " + label)
+}
+
+fn pasteClipboardSlot(slotIdx) {
+  if (slotIdx < 0 || slotIdx >= len(osState.clipItems)) { return }
+  let it = osState.clipItems[slotIdx]
+  ui.paste_text(it.content)
+  osState.clipPicker = null
+  pushNote("Pasted Slot " + to_str(slotIdx + 1), it.label)
+  requestRender()
+}
+
+fn triggerCopyAction() {
+  if (osState.clipboardEnabled != 1) { return }
+  let txt = ui.focused_text()
+  if (txt != null && len(to_str(txt)) > 0) {
+    let s = to_str(txt)
+    let lbl = pick(len(s) > 28, slice(s, 0, 28) + "...", s)
+    pushClipboard("TEXT", lbl, s)
+    requestRender()
+    return
+  }
+  if (len(osState.filesPreviewName) > 0) {
+    pushClipboard("FILE", osState.filesPreviewName, osState.filesPreviewName)
+    requestRender()
+    return
+  }
+  let topId = kernel.getTopWindowId()
+  let topW = kernel.findWindowById(topId)
+  if (topW != null) {
+    pushClipboard("APP", topW.title, pick(len(topW.path) > 0, topW.path, topW.title))
+    requestRender()
+    return
+  }
+  pushNote("Clipboard", "Select an input, file, or window to copy into the 5-item clipboard.")
+  requestRender()
+}
+
+fn triggerSnipCapture(rx, ry, rw, rh, label) {
+  let t = sys.time()
+  let cleanTs = str.replace(t.time24, ":", "")
+  let relPath = "snips/snip_" + cleanTs + ".pxi"
+  osState.snipMode = 0
+  osState.drawer = "none"
+  osState.ctxMenu = null
+  requestRender()
+  sys.capture_snip(rx, ry, rw, rh, relPath)
+  pushClipboard("SNIP", label + " -> " + relPath, relPath)
+  pushNote("Quick Snip Saved", "Saved to Virtual C:\\" + relPath + " & added to Clipboard.")
+  requestRender()
+}
+
+fn takeSnapshot(label) {
+  let t = sys.time()
+  let snap = {
+    ts: t.localTime,
+    label: label,
+    themeId: osState.themeId,
+    dockMode: osState.dockMode,
+    dockEdge: osState.dockEdge,
+    winRadius: osState.winRadius,
+    floatDepth: osState.floatDepth,
+    perfMode: osState.perfMode,
+    pageCount: osState.pageCount,
+    tilesJson: json.stringify(osState.tiles)
+  }
+  push(osState.snapshots, snap)
+  if (len(osState.snapshots) > 8) {
+    osState.snapshots = slice(osState.snapshots, len(osState.snapshots) - 8, len(osState.snapshots))
+  }
+  saveOsState()
+  pushNote("Snapshot Saved", label + " captured at " + t.localTime + ".")
+  requestRender()
+}
+
+fn restoreSnapshot(idx) {
+  if (idx < 0 || idx >= len(osState.snapshots)) { return }
+  let snap = osState.snapshots[idx]
+  if (snap.themeId != null)    { osState.themeId = snap.themeId }
+  if (snap.dockMode != null)   { osState.dockMode = snap.dockMode }
+  if (snap.dockEdge != null)   { osState.dockEdge = snap.dockEdge }
+  if (snap.winRadius != null)  { osState.winRadius = snap.winRadius }
+  if (snap.floatDepth != null) { osState.floatDepth = snap.floatDepth }
+  osState.perfMode = snap.perfMode
+  osState.pageCount = snap.pageCount
+  osState.tiles = json.parse(snap.tilesJson)
+  saveOsState()
+  pushNote("Snapshot Restored", "Rewound OS to '" + snap.label + "'.")
+  requestRender()
+}
+
+// ============================================================================
+// GEMINI-STYLE MY AI ENGINE (Live OS + Window + Hardware Context)
+// ============================================================================
+fn sendAiMessage(rawMsg) {
+  let q = to_str(rawMsg)
+  if (len(q) == 0) { return }
+  push(osState.aiChat, { role: "user", text: q })
+  osState.aiInput = ""
+  let ql = str.lower(q)
+  let reply = ""
+
+  if (str.contains(ql, "gold") == 1) {
+    osState.themeId = "gold"; saveOsState()
+    reply = "Switched your OS theme to Tungsten Gold and saved it to NVRAM."
+  } else if (str.contains(ql, "crimson") == 1 || str.contains(ql, "red") == 1) {
+    osState.themeId = "crimson"; saveOsState()
+    reply = "Switched your OS theme to Crimson Forge and saved it to NVRAM."
+  } else if (str.contains(ql, "emerald") == 1 || str.contains(ql, "green") == 1) {
+    osState.themeId = "emerald"; saveOsState()
+    reply = "Switched your OS theme to Emerald Matrix and saved it to NVRAM."
+  } else if (str.contains(ql, "solar") == 1 || str.contains(ql, "orange") == 1) {
+    osState.themeId = "solar"; saveOsState()
+    reply = "Switched your OS theme to Solar Obsidian and saved it to NVRAM."
+  } else if (str.contains(ql, "permanent") == 1 || str.contains(ql, "pin taskbar") == 1) {
+    osState.dockMode = "permanent"; saveOsState()
+    reply = "Pinned your taskbar permanently on the " + osState.dockEdge + " edge."
+  } else if (str.contains(ql, "auto-hide") == 1 || str.contains(ql, "edge tab") == 1 || str.contains(ql, "hide taskbar") == 1) {
+    osState.dockMode = "autohide"; osState.dockExpanded = 0; saveOsState()
+    reply = "Switched your taskbar back to the discreet auto-hide Edge Panel."
+  } else if (str.contains(ql, "dock left") == 1 || str.contains(ql, "taskbar left") == 1) {
+    osState.dockEdge = "left"; saveOsState()
+    reply = "Moved your taskbar/edge panel to the left edge."
+  } else if (str.contains(ql, "dock right") == 1 || str.contains(ql, "taskbar right") == 1) {
+    osState.dockEdge = "right"; saveOsState()
+    reply = "Moved your taskbar/edge panel to the right edge."
+  } else if (str.contains(ql, "dock bottom") == 1 || str.contains(ql, "taskbar bottom") == 1) {
+    osState.dockEdge = "bottom"; saveOsState()
+    reply = "Moved your taskbar/edge panel to the bottom edge."
+  } else if (str.contains(ql, "dock top") == 1 || str.contains(ql, "taskbar top") == 1) {
+    osState.dockEdge = "top"; saveOsState()
+    reply = "Moved your taskbar/edge panel to the top edge."
+  } else if (str.contains(ql, "close all") == 1) {
+    kernel.closeAllWindows()
+    reply = "Closed all open windows across your desktop."
+  } else if (str.contains(ql, "resize") == 1 && str.contains(ql, "polybench") == 1) {
+    kernel.enterResizeMode("polybench")
+    reply = "Entered live widget resize mode on POLYBENCH. Drag the corner handle or pick a preset, then tap Done."
+  } else if (str.contains(ql, "open polybench") == 1 || str.contains(ql, "polybench") == 1) {
+    kernel.openApp("polybench")
+    reply = "Opened POLYBENCH LAB in Workspace " + to_str(osState.activeWorkspace) + "."
+  } else if (str.contains(ql, "open files") == 1 || str.contains(ql, "files") == 1) {
+    osState.drawer = "files"
+    reply = "Opened the full-screen Virtual C: File & App Drawer."
+  } else if (str.contains(ql, "open monitor") == 1 || str.contains(ql, "monitor") == 1) {
+    kernel.openApp("monitor")
+    reply = "Opened Task Monitor."
+  } else if (str.contains(ql, "open settings") == 1 || str.contains(ql, "settings") == 1) {
+    kernel.openApp("settings")
+    reply = "Opened POLYON Settings."
+  } else if (str.contains(ql, "snapshot") == 1 || str.contains(ql, "backup") == 1) {
+    takeSnapshot("My AI Checkpoint")
+    reply = "Captured a fresh OS snapshot to NVRAM."
+  } else if (str.contains(ql, "dnd") == 1 || str.contains(ql, "do not disturb") == 1) {
+    osState.perfMode = "DND"; osState.toast = null; saveOsState()
+    reply = "Enabled Do Not Disturb. Toast alerts are silenced and held quietly in the Notification card."
+  } else if (str.contains(ql, "status") == 1 || str.contains(ql, "health") == 1 || str.contains(ql, "cpu") == 1 || str.contains(ql, "ram") == 1 || str.contains(ql, "context") == 1) {
+    let openNames = "Private (Context Off)"
+    if (osState.aiContextAware == 1) {
+      openNames = ""
+      for w in osState.windows {
+        if (len(openNames) > 0) { openNames = openNames + ", " }
+        openNames = openNames + w.title + " (WS" + to_str(w.workspace) + ")"
+      }
+      if (len(openNames) == 0) { openNames = "None" }
+    }
+    let hwStr = "Hardware Telemetry Blocked (Enable in My AI Settings)"
+    if (osState.aiHwAccess == 1) {
+      let info = hw.info()
+      hwStr = "CPU: " + to_str(info.cpuCores) + " Cores (" + info.arch + ") | RAM: " + to_str(math.round(info.jvmUsedMb)) + "/" + to_str(math.round(info.jvmMaxMb)) + " MB | GPU: " + info.gpuName
+    }
+    reply = "Workspace " + to_str(osState.activeWorkspace) + "/" + to_str(osState.workspaceCount) + " | Open Apps: " + openNames + " | " + hwStr + " | Mode: " + osState.perfMode + "."
+  } else if (str.contains(ql, "help") == 1 || str.contains(ql, "what can you do") == 1) {
+    reply = "Try: 'system status', 'pin taskbar', 'auto-hide taskbar', 'switch to tungsten gold', 'open polybench', 'open files', 'enable dnd', or 'take a snapshot'."
+  } else {
+    let focusTxt = "Context private"
+    if (osState.aiContextAware == 1) {
+      let topId = kernel.getTopWindowId()
+      let topW = kernel.findWindowById(topId)
+      focusTxt = pick(topW != null, "Focused window: " + pick(topW != null, topW.title, ""), "Desktop focused")
+    }
+    reply = "POLYON My AI (WS " + to_str(osState.activeWorkspace) + " | " + focusTxt + "): Received '" + q + "'. Try 'system status', 'switch to emerald', 'pin taskbar', 'open monitor', or 'take a snapshot'."
+  }
+
+  push(osState.aiChat, { role: "ai", text: reply })
+  saveAiHistory()
+  requestRender()
+}

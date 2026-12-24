@@ -1,0 +1,633 @@
+//@POLYON_SYSTEM_MODULE
+//@NAME: Taskbar, Edge Panel & App Switcher
+//@AUTHOR: POLYON Core
+//@DESC: Right-edge POLYON slide-out glass taskbar, bottom swipe-up horizontal app switcher carousel with swipe-to-close & right-click split-screen, and power menu
+
+import "system/state.poly" as st
+import "system/ui_kit.poly" as kit
+import "system/wm.poly" as wm
+
+fn renderSwitcherSideCard(ov, th, sw, centerY, sideW, sideH, cardW, centerX, nw, targetIdx, isLeft) {
+  let nwid = nw.id
+  let nx = st.pick(isLeft == 1, math.max(18, centerX - sideW + 46), math.min(sw - sideW - 18, centerX + cardW - 46))
+  let sCard = ui.box(ov, {
+    pos: "fixed", x: nx, y: centerY - math.floor(sideH / 2),
+    w: sideW, h: sideH, pad: 16, layout: "col", justify: "space-between",
+    bg: th.surfaceSolid, border: th.border, radius: 24, shadow: 1, z: 163
+  })
+  let sHdr = ui.box(sCard, { layout: "row", align: "center", gap: 8, w: "100%" })
+  ui.icon(sHdr, nw.icon, { w: 18, h: 18, fg: th.muted })
+  ui.text(sHdr, nw.title, { size: 12, weight: 700, fg: th.muted })
+  ui.text(sCard, "WS " + to_str(nw.workspace) + " · " + to_str(nw.w) + "x" + to_str(nw.h), { size: 10, font: "mono", fg: th.muted })
+  ui.text(sCard, "Click to focus card", { size: 10, fg: th.muted })
+  ui.on(sCard, "click", fn() {
+    st.osState.switcherIdx = targetIdx
+    st.osState.switcherMenuWinId = 0
+    st.requestRender()
+  })
+  ui.on(sCard, "contextmenu", fn(ev) {
+    st.osState.switcherMenuWinId = nwid
+    st.osState.switcherMenuX = ev.x
+    st.osState.switcherMenuY = ev.y
+    st.requestRender()
+  })
+}
+
+fn renderSwitcherCarousel(ov, th, sw, sh, rg, wsWins, winCount, centerY, cardW, cardH) {
+  let curIdx = st.osState.switcherIdx
+  let sideW = math.floor(cardW * 0.78)
+  let sideH = math.floor(cardH * 0.80)
+  let centerX = math.floor((sw - cardW) / 2)
+  let cardTop = centerY - math.floor(cardH / 2)
+
+  if (curIdx > 0) { renderSwitcherSideCard(ov, th, sw, centerY, sideW, sideH, cardW, centerX, wsWins[curIdx - 1], curIdx - 1, 1) }
+  if (curIdx < winCount - 1) { renderSwitcherSideCard(ov, th, sw, centerY, sideW, sideH, cardW, centerX, wsWins[curIdx + 1], curIdx + 1, 0) }
+  // Active Center Card (floating icon badge + swipe-up to close + swipe L/R + right-click split-screen)
+  let aw = wsWins[curIdx]
+  let awid = aw.id
+  let cCard = ui.box(ov, {
+    pos: "fixed", x: centerX, y: cardTop, w: cardW, h: cardH, pad: 18,
+    layout: "col", justify: "space-between", gap: 10,
+    bg: th.surface, border: th.accentBorder, radius: 28,
+    shadow: 2, glow: th.glow, reactiveGlow: rg, z: 166
+  })
+
+  // Top row inside active card: Icon + Title + Close X
+  let aHdr = ui.box(cCard, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  let aId = ui.box(aHdr, { layout: "row", align: "center", gap: 10 })
+  let aIconWrap = ui.box(aId, {
+    w: 36, h: 36, layout: "center",
+    bg: th.accentSoft, border: th.accentBorder, radius: 12
+  })
+  ui.icon(aIconWrap, aw.icon, { w: 20, h: 20, fg: th.accent2 })
+  let aTitleCol = ui.box(aId, { layout: "col", gap: 1 })
+  ui.text(aTitleCol, aw.title, { size: 14, weight: 700, fg: th.fg })
+  ui.text(aTitleCol, st.pick(aw.pinnedOnTop == 1, "PINNED ON TOP", "WORKSPACE " + to_str(aw.workspace)) + "  ·  " + to_str(aw.w) + "x" + to_str(aw.h), { size: 9.5, font: "mono", fg: th.accent2 })
+  kit.mkWinCtrlBtn(aHdr, "X", 1, 0, fn() {
+    wm.closeWindow(awid)
+    st.osState.switcherMenuWinId = 0
+    st.requestRender()
+  })
+
+  // Live Window Preview Surface inside card
+  let previewBox = ui.box(cCard, {
+    layout: "col", align: "center", justify: "center", gap: 8, w: "100%", h: cardH - 122,
+    bg: th.surfaceSolid, border: th.border, radius: 18, pad: 16, pointerEvents: "none"
+  })
+  ui.icon(previewBox, aw.icon, { w: 42, h: 42, fg: th.accent })
+  ui.text(previewBox, aw.title, { size: 13, weight: 700, fg: th.fg })
+  ui.text(previewBox, "Drag UP to close  ·  Drag LEFT/RIGHT to browse  ·  Right-click for Split-Screen", { size: 9.5, font: "mono", fg: th.muted })
+
+  // Card Footer Quick Bar
+  let aFoot = ui.box(cCard, { layout: "row", justify: "space-between", align: "center", w: "100%" })
+  ui.text(aFoot, "Card " + to_str(curIdx + 1) + " of " + to_str(winCount), { size: 9.5, font: "mono", fg: th.muted })
+  let aActs = ui.box(aFoot, { layout: "row", gap: 6 })
+  kit.mkPill(aActs, "Split-Screen", 0, fn() {
+    st.osState.switcherMenuWinId = awid
+    st.osState.switcherMenuX = centerX + cardW - 210
+    st.osState.switcherMenuY = cardTop + cardH - 180
+    st.requestRender()
+  })
+  kit.mkPill(aActs, "Open", 1, fn() {
+    wm.focusWindow(awid)
+    st.osState.switcherMenuWinId = 0
+    st.osState.drawer = "none"
+    st.requestRender()
+  })
+
+  // Swipe-Up to Close, Swipe-Left/Right to Cycle, Click to Focus, Right-Click for Multi-View
+  ui.on(cCard, "contextmenu", fn(ev) {
+    st.osState.switcherMenuWinId = awid
+    st.osState.switcherMenuX = ev.x
+    st.osState.switcherMenuY = ev.y
+    st.requestRender()
+  })
+  ui.draggable(cCard, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      wm.focusWindow(awid)
+      st.osState.switcherMenuWinId = 0
+      st.osState.drawer = "none"
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy < -55) {
+        wm.closeWindow(awid)
+        st.osState.switcherMenuWinId = 0
+      } else if (ev.dx < -45 && curIdx < winCount - 1) {
+        st.osState.switcherIdx = curIdx + 1
+        st.osState.switcherMenuWinId = 0
+      } else if (ev.dx > 45 && curIdx > 0) {
+        st.osState.switcherIdx = curIdx - 1
+        st.osState.switcherMenuWinId = 0
+      }
+      st.requestRender()
+    }
+  })
+
+  // Left / Right Carousel Arrows
+  if (curIdx > 0) {
+    let prevBtn = ui.box(ov, {
+      pos: "fixed", x: 18, y: centerY - 22, w: 44, h: 44, layout: "center",
+      bg: th.surface, border: th.accentBorder, radius: 22, shadow: 1, z: 168
+    })
+    ui.text(prevBtn, "<", { size: 16, weight: 700, font: "mono", fg: th.fg })
+    ui.on(prevBtn, "click", fn() {
+      st.osState.switcherIdx = curIdx - 1
+      st.osState.switcherMenuWinId = 0
+      st.requestRender()
+    })
+  }
+  if (curIdx < winCount - 1) {
+    let nextBtn = ui.box(ov, {
+      pos: "fixed", x: sw - 62, y: centerY - 22, w: 44, h: 44, layout: "center",
+      bg: th.surface, border: th.accentBorder, radius: 22, shadow: 1, z: 168
+    })
+    ui.text(nextBtn, ">", { size: 16, weight: 700, font: "mono", fg: th.fg })
+    ui.on(nextBtn, "click", fn() {
+      st.osState.switcherIdx = curIdx + 1
+      st.osState.switcherMenuWinId = 0
+      st.requestRender()
+    })
+  }
+
+  // "Close all" POLYON Pill directly below Carousel
+  let closeAllY = math.min(sh - 124, cardTop + cardH + 22)
+  let closeAllBtn = ui.box(ov, {
+    pos: "fixed", x: math.floor(sw / 2) - 68, y: closeAllY, w: 136, h: 38,
+    layout: "center", bg: th.surface, border: th.accentBorder, radius: 19,
+    shadow: 1, reactiveGlow: rg, z: 167
+  })
+  ui.text(closeAllBtn, "Close all", { size: 12, weight: 700, fg: th.fg })
+  ui.on(closeAllBtn, "click", fn() {
+    st.osState.switcherMenuWinId = 0
+    wm.closeAllWindows()
+  })
+}
+
+fn renderSwitcherContextMenu(ov, th, sw, sh) {
+  // Right-Click Multi-View / Split-Screen Floating Context Menu
+  if (st.osState.switcherMenuWinId != 0) {
+    let tw = wm.findWindowById(st.osState.switcherMenuWinId)
+    if (tw != null) {
+      let twid = tw.id
+      let mx = math.max(16, math.min(sw - 236, st.osState.switcherMenuX))
+      let my = math.max(54, math.min(sh - 270, st.osState.switcherMenuY))
+      let mBox = ui.box(ov, {
+        pos: "fixed", x: mx, y: my, w: 224, pad: 12,
+        layout: "col", gap: 6, bg: th.surface, border: th.accentBorder, radius: 20,
+        shadow: 2, glow: th.glow, z: 175
+      })
+      ui.text(mBox, "MULTI-VIEW · " + str.upper(tw.title), { size: 9.5, weight: 700, font: "mono", fg: th.accent })
+      let spRow1 = ui.box(mBox, { layout: "grid", cols: "1fr 1fr", gap: 6, w: "100%" })
+      kit.mkPill(spRow1, "Split Left 50%", 1, fn() {
+        wm.snapWindow(twid, "l50", "split50")
+        st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender()
+      })
+      kit.mkPill(spRow1, "Split Right 50%", 1, fn() {
+        wm.snapWindow(twid, "r50", "split50")
+        st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender()
+      })
+      let spRow2 = ui.box(mBox, { layout: "grid", cols: "1fr 1fr", gap: 6, w: "100%" })
+      kit.mkPill(spRow2, "Focus Left 60%", 0, fn() {
+        wm.snapWindow(twid, "l60", "split60")
+        st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender()
+      })
+      kit.mkPill(spRow2, "Side Right 40%", 0, fn() {
+        wm.snapWindow(twid, "r40", "split60")
+        st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender()
+      })
+      let qRow = ui.box(mBox, { layout: "grid", cols: "1fr 1fr 1fr 1fr", gap: 4, w: "100%" })
+      kit.mkPill(qRow, "TL", 0, fn() { wm.snapWindow(twid, "tl", "quad4"); st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender() })
+      kit.mkPill(qRow, "TR", 0, fn() { wm.snapWindow(twid, "tr", "quad4"); st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender() })
+      kit.mkPill(qRow, "BL", 0, fn() { wm.snapWindow(twid, "bl", "quad4"); st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender() })
+      kit.mkPill(qRow, "BR", 0, fn() { wm.snapWindow(twid, "br", "quad4"); st.osState.switcherMenuWinId = 0; st.osState.drawer = "none"; st.requestRender() })
+
+      kit.mkPill(mBox, st.pick(tw.pinnedOnTop == 1, "Unpin From Top", "Pin On Top (All WS)"), tw.pinnedOnTop, fn() {
+        tw.pinnedOnTop = st.pick(tw.pinnedOnTop == 1, 0, 1)
+        st.osState.switcherMenuWinId = 0; st.requestRender()
+      })
+      if (st.osState.workspaceCount > 1) {
+        let nextWs = (tw.workspace % st.osState.workspaceCount) + 1
+        kit.mkPill(mBox, "Move to WS " + to_str(nextWs), 0, fn() {
+          tw.workspace = nextWs
+          st.osState.switcherMenuWinId = 0; st.requestRender()
+        })
+      }
+      kit.mkPill(mBox, "Close App", 0, fn() {
+        wm.closeWindow(twid)
+        st.osState.switcherMenuWinId = 0; st.requestRender()
+      })
+    }
+  }
+}
+
+fn renderAppSwitcher(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 1. BLURRED-GLASS HORIZONTAL APP SWITCHER CAROUSEL (Bottom Swipe-Up)
+  //    "X active apps" badge | Overlapping horizontal cards | Swipe-up to close
+  //    Right-click card -> Multi-View / Split-Screen menu | "Close all" pill below
+  // ==========================================================================
+  if (st.osState.drawer != "switcher") { return }
+
+  // Collect windows visible in active workspace (or pinned on top)
+  let wsWins = []
+  for wc in st.osState.windows {
+    if (wc.workspace == st.osState.activeWorkspace || wc.pinnedOnTop == 1) {
+      push(wsWins, wc)
+    }
+  }
+  let winCount = len(wsWins)
+  if (winCount > 0) {
+    if (st.osState.switcherIdx < 0) { st.osState.switcherIdx = 0 }
+    if (st.osState.switcherIdx >= winCount) { st.osState.switcherIdx = winCount - 1 }
+  } else {
+    st.osState.switcherIdx = 0
+  }
+
+  let ov = ui.box(desktopRoot, {
+    pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+    bg: "rgba(6,7,12,0.88)",
+    animKey: "drawer_switcher", animFromY: 72, animMs: st.animMs(205), z: 162
+  })
+  ui.on(ov, "click", fn() {
+    if (st.osState.switcherMenuWinId != 0) {
+      st.osState.switcherMenuWinId = 0
+      st.requestRender()
+    } else {
+      st.osState.drawer = "none"
+      st.requestRender()
+    }
+  })
+
+  // Top Bar: "X active apps" badge (left) | Workspace Pills (center) | Done (right)
+  let topBar = ui.box(ov, {
+    pos: "fixed", x: 24, y: 20, w: sw - 48, h: 40,
+    layout: "row", justify: "space-between", align: "center", z: 165
+  })
+
+  let badge = ui.box(topBar, {
+    layout: "row", gap: 8, align: "center", pad: "7 14",
+    bg: th.surface, border: th.accentBorder, radius: 18, shadow: 1
+  })
+  ui.box(badge, { w: 8, h: 8, bg: th.accent, radius: 4, glow: th.glow })
+  let activeLabel = to_str(winCount) + st.pick(winCount == 1, " active app", " active apps")
+  ui.text(badge, activeLabel, { size: 11, weight: 700, font: "mono", fg: th.fg })
+
+  let wsPills = ui.box(topBar, { layout: "row", gap: 6, align: "center" })
+  let wsIdx = 1
+  while (wsIdx <= st.osState.workspaceCount) {
+    let curWs = wsIdx
+    kit.mkPill(wsPills, "WS " + to_str(curWs), st.osState.activeWorkspace == curWs, fn() {
+      st.osState.activeWorkspace = curWs
+      st.osState.switcherIdx = 0
+      st.osState.switcherMenuWinId = 0
+      st.requestRender()
+    })
+    wsIdx = wsIdx + 1
+  }
+  if (st.osState.workspaceCount < 5) {
+    kit.mkPill(wsPills, "+", 0, fn() {
+      st.osState.workspaceCount = st.osState.workspaceCount + 1
+      st.osState.activeWorkspace = st.osState.workspaceCount
+      st.osState.switcherIdx = 0
+      st.saveOsState()
+      st.requestRender()
+    })
+  }
+
+  kit.mkPill(topBar, "Done", 0, fn() {
+    st.osState.switcherMenuWinId = 0
+    st.osState.drawer = "none"
+    st.requestRender()
+  })
+
+  // Carousel Stage
+  let centerY = math.floor(sh * 0.44)
+  let cardW = math.min(440, math.floor(sw * 0.40))
+  let cardH = math.min(310, math.floor(sh * 0.46))
+
+  if (winCount == 0) {
+    let emptyCard = ui.box(ov, {
+      pos: "fixed", x: math.floor(sw / 2) - 210, y: centerY - 64, w: 420, h: 128,
+      layout: "col", align: "center", justify: "center", gap: 8, pad: 20,
+      bg: th.surface, border: th.border, radius: 26, z: 164
+    })
+    ui.text(emptyCard, "No active apps in Workspace " + to_str(st.osState.activeWorkspace), { size: 13, weight: 700, fg: th.fg })
+    ui.text(emptyCard, "Launch an app from the bottom bar or pull the right-edge taskbar.", { size: 10.5, fg: th.muted })
+  } else {
+    renderSwitcherCarousel(ov, th, sw, sh, rg, wsWins, winCount, centerY, cardW, cardH)
+  }
+
+  // Bottom Recent / Pinned App Icon Row
+  let dockRow = ui.box(ov, {
+    pos: "fixed", x: math.floor(sw / 2) - 210, y: sh - 74, w: 420, h: 56,
+    layout: "row", align: "center", justify: "center", gap: 10, pad: "6 12",
+    bg: th.surface, border: th.border, radius: 24, shadow: 1, z: 166
+  })
+  let shown = 0
+  for tl in st.osState.tiles {
+    if (shown < 6) {
+      let tid = tl.id
+      let rIco = ui.box(dockRow, {
+        w: 42, h: 42, layout: "center",
+        bg: th.cardBg, border: th.border, radius: 14, reactiveGlow: rg
+      })
+      ui.icon(rIco, tl.icon, { w: 20, h: 20, fg: th.accent2 })
+      ui.on(rIco, "click", fn() {
+        st.osState.switcherMenuWinId = 0
+        st.osState.drawer = "none"
+        wm.openApp(tid)
+      })
+      shown = shown + 1
+    }
+  }
+
+  renderSwitcherContextMenu(ov, th, sw, sh)
+}
+
+fn renderPowerPopup(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 2. FLOATING POWER POPUP
+  // ==========================================================================
+  if (st.osState.drawer != "power") { return }
+
+  let pwBackdrop = ui.box(desktopRoot, { pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, bg: "rgba(0,0,0,0.22)", z: 165 })
+  ui.on(pwBackdrop, "click", fn() { st.osState.drawer = "none"; st.requestRender() })
+
+  let pw = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) - 120, y: math.floor(sh / 2) - 110, w: 240, pad: 16,
+    layout: "col", gap: 8, bg: th.surface, border: th.accentBorder, radius: 24, shadow: 2, glow: th.glow,
+    reactiveGlow: rg, animKey: "drawer_power", animFromY: 16, animMs: st.animMs(170), z: 166
+  })
+  ui.text(pw, "POWER & FIRMWARE", { size: 10.5, weight: 700, font: "mono", fg: th.accent })
+  kit.mkPill(pw, "Lock Screen (Ctrl+L)", 0, fn() { st.osState.drawer = "none"; st.osState.locked = 1; st.osState.lockPinEntry = ""; st.requestRender() })
+  kit.mkPill(pw, "Enter BIOS Setup", 0, fn() { sys.bios() })
+  kit.mkPill(pw, "Restart POLYON OS", 0, fn() { sys.restart() })
+  kit.mkPill(pw, "Power Off", 1, fn() { sys.poweroff() })
+}
+
+fn renderDockExpanded(desktopRoot, th, sw, sh, flt, rg, isVert) {
+  // Click-outside transparent backdrop when Edge Panel is temporarily expanded in autohide mode
+  if (st.osState.dockMode == "autohide" && st.osState.dockExpanded == 1) {
+    let edgeBackdrop = ui.box(desktopRoot, {
+      pos: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+      bg: "rgba(0,0,0,0.01)", z: 143
+    })
+    ui.on(edgeBackdrop, "click", fn() {
+      st.osState.dockExpanded = 0
+      st.requestRender()
+    })
+  }
+
+  let dockApps = []
+  for tl in st.osState.tiles {
+    let winM = wm.findWindowByApp(tl.id)
+    if (tl.pinned == 1 || winM != null) { push(dockApps, tl) }
+  }
+
+  let tNow = sys.time()
+  let itemCount = len(dockApps) + 2 // + Clock/Date + Power
+  let dockW = st.pick(isVert, 96, itemCount * 66 + 26)
+  let dockH = st.pick(isVert, math.min(sh - 28, itemCount * 64 + 44), 66)
+  let dockX = math.floor((sw - dockW) / 2)
+  let dockY = sh - dockH - 20
+  let animFX = 0
+  let animFY = 48
+  if (st.osState.dockEdge == "top")   { dockY = 22; animFY = -48 }
+  if (st.osState.dockEdge == "left")  { dockX = 12; dockY = math.floor((sh - dockH) / 2); animFX = -68; animFY = 0 }
+  if (st.osState.dockEdge == "right") {
+    dockX = sw - dockW - 12
+    let minDockY = 14
+    let maxDockY = math.max(14, sh - dockH - 14)
+    let defaultY = math.floor((sh - dockH) / 2)
+    if (st.osState.dockYRatio >= 0) {
+      dockY = math.round(minDockY + (maxDockY - minDockY) * math.max(0, math.min(1, st.osState.dockYRatio)))
+    } else if (st.osState.dockY >= 0) {
+      dockY = math.max(minDockY, math.min(maxDockY, st.osState.dockY))
+    } else {
+      dockY = defaultY
+    }
+    animFX = 68
+    animFY = 0
+  }
+
+  let dock = ui.box(desktopRoot, {
+    pos: "fixed", x: dockX, y: dockY, w: dockW, h: dockH,
+    layout: st.pick(isVert, "col", "row"), gap: 8, align: "center", justify: "center", pad: 10,
+    bg: th.surface, border: th.accentBorder, radius: 28, shadow: flt,
+    glow: th.glow, reactiveGlow: rg, scroll: st.pick(isVert, 1, 0),
+    animKey: st.pick(st.osState.dockMode == "autohide", "dock_slide", ""),
+    animFromX: animFX, animFromY: animFY, animMs: st.animMs(185), z: 144
+  })
+  ui.on(dock, "contextmenu", fn(ev) {
+    st.osState.drawer = "none"
+    st.osState.ctxMenu = { kind: "dock", tileId: "", x: ev.x, y: ev.y, showOptions: 0 }
+    st.requestRender()
+  })
+  // Vertically draggable along the right edge (100% locked horizontally, saves ratio + px)
+  if (isVert) {
+    ui.draggable(dock, {
+      bounds: { x: dockX, y: 14, w: dockW, h: sh - 28 },
+      onEnd: fn(ev) {
+        let minY = 14
+        let maxY = math.max(14, sh - dockH - 14)
+        let clamped = math.max(minY, math.min(maxY, math.round(ev.y)))
+        st.osState.dockY = clamped
+        st.osState.dockYRatio = (clamped - minY) / math.max(1, (maxY - minY))
+        st.saveOsState()
+        st.requestRender()
+      }
+    })
+  }
+
+  // Live Clock + Date Pill inside the Taskbar (respects showTaskbarClock, clock24h, dateFormat)
+  if (st.osState.showTaskbarClock == 1) {
+    let clkPill = ui.box(dock, {
+      w: st.pick(isVert, 76, 82), h: st.pick(isVert, 46, 48),
+      pad: "8 4", gap: 3,
+      layout: "col", align: "center",
+      bg: th.cardBg, border: th.accentBorder, radius: 14, glow: th.glow, reactiveGlow: rg
+    })
+    ui.text(clkPill, st.formatClock(tNow), { size: 10.5, weight: 700, font: "mono", fg: th.fg, nowrap: 1 })
+    ui.text(clkPill, st.formatDate(tNow), { size: 8.5, font: "mono", fg: th.muted, nowrap: 1 })
+  }
+
+  let topWinId = wm.getTopWindowId()
+  for dtl in dockApps {
+    let tid = dtl.id
+    let wMatch = wm.findWindowByApp(tid)
+    let isOpen = (wMatch != null)
+    let isFocused = (wMatch != null && wMatch.id == topWinId && wMatch.minimized == 0)
+    let icoBtn = ui.box(dock, {
+      w: st.pick(isVert, 76, 56), h: st.pick(isVert, 58, 48),
+      layout: "col", align: "center", justify: "center", gap: 4, pad: 4,
+      bg: st.pick(isFocused, th.accentSoft, th.cardBg),
+      border: th.accentBorder,
+      radius: 18, glow: th.glow, reactiveGlow: rg
+    })
+    ui.icon(icoBtn, dtl.icon, { w: 22, h: 22, fg: st.pick(isFocused, th.accent2, th.accent) })
+    ui.text(icoBtn, dtl.title, { size: 9, weight: 700, fg: st.pick(isFocused, th.accent2, th.fg), nowrap: 1 })
+    if (isOpen) {
+      ui.box(icoBtn, {
+        w: st.pick(isFocused, 18, 10), h: 3, radius: 2,
+        bg: th.accent, glow: th.glow
+      })
+    }
+    ui.on(icoBtn, "click", fn() {
+      if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+      wm.openApp(tid)
+    })
+  }
+
+  // Show Desktop Toggle (respects showDesktopBtn)
+  if (st.osState.showDesktopBtn == 1) {
+    let hasHidden = (len(st.osState.showDesktopHiddenIds) > 0)
+    let sdBtn = ui.box(dock, {
+      w: st.pick(isVert, 76, 56), h: st.pick(isVert, 34, 48),
+      layout: "center",
+      bg: st.pick(hasHidden, th.accentSoft, th.cardBg),
+      border: th.accentBorder,
+      radius: 14, glow: th.glow, reactiveGlow: rg
+    })
+    ui.text(sdBtn, st.pick(hasHidden, "RESTORE", "DESKTOP"), { size: 8.5, weight: 700, font: "mono", fg: th.accent2 })
+    ui.on(sdBtn, "click", fn() {
+      if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+      wm.toggleShowDesktop()
+    })
+  }
+
+  // Power Button (matching orange glow + vector power icon)
+  let pwrBtn = ui.box(dock, {
+    w: st.pick(isVert, 76, 56), h: st.pick(isVert, 46, 48),
+    layout: "center",
+    bg: st.pick(st.osState.drawer == "power", th.accentSoft, th.cardBg),
+    border: th.accentBorder,
+    radius: 18, glow: th.glow, reactiveGlow: rg
+  })
+  ui.icon(pwrBtn, "power", { w: 20, h: 20, fg: th.accent })
+  ui.on(pwrBtn, "click", fn() {
+    st.osState.ctxMenu = null
+    if (st.osState.dockMode == "autohide") { st.osState.dockExpanded = 0 }
+    st.osState.drawer = st.pick(st.osState.drawer == "power", "none", "power")
+    st.requestRender()
+  })
+}
+
+fn renderBottomSwipeHandles(desktopRoot, th, sw, sh, rg) {
+  // ==========================================================================
+  // 4. SPLIT BOTTOM GLASS HANDLES (Left = App Switcher | Right = Files & Apps Drawer)
+  // ==========================================================================
+  let swipeLeft = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) - 96, y: sh - 14, w: 95, h: 14,
+    bg: "rgba(255,255,255,0.055)", border: "rgba(255,255,255,0.16)",
+    radius: 10, edgeDock: "bottom-left-split", reactiveGlow: rg,
+    proximityFade: st.edgeProxFade(0), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+    pullGesture: "up", pullW: 440, pullH: 310, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "APP SWITCHER",
+    z: 142
+  })
+  ui.draggable(swipeLeft, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      st.osState.ctxMenu = null
+      st.osState.switcherMenuWinId = 0
+      st.osState.drawer = st.pick(st.osState.drawer == "switcher", "none", "switcher")
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy < -18) {
+        st.osState.ctxMenu = null
+        st.osState.switcherMenuWinId = 0
+        st.osState.drawer = "switcher"
+      }
+      st.requestRender()
+    }
+  })
+
+  let swipeRight = ui.box(desktopRoot, {
+    pos: "fixed", x: math.floor(sw / 2) + 1, y: sh - 14, w: 95, h: 14,
+    bg: "rgba(255,255,255,0.055)", border: "rgba(255,255,255,0.16)",
+    radius: 10, edgeDock: "bottom-right-split", reactiveGlow: rg,
+    proximityFade: st.edgeProxFade(0), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+    pullGesture: "up", pullW: 520, pullH: 360, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "DRAWER",
+    z: 142
+  })
+  ui.draggable(swipeRight, {
+    bounds: { x: 0, y: 0, w: sw, h: sh },
+    onClick: fn() {
+      st.osState.ctxMenu = null
+      st.osState.drawer = st.pick(st.osState.drawer == "files", "none", "files")
+      st.requestRender()
+    },
+    onEnd: fn(ev) {
+      if (ev.dy < -18) {
+        st.osState.ctxMenu = null
+        st.osState.drawer = "files"
+      }
+      st.requestRender()
+    }
+  })
+}
+
+fn renderDockAndSwipe(desktopRoot, th, sw, sh, flt, rg) {
+  // ==========================================================================
+  // 3. RIGHT-EDGE SLIDE-OUT GLASS TASKBAR (Flush See-Through Edge Handle + Clock)
+  // ==========================================================================
+  let isVert = (st.osState.dockEdge == "left" || st.osState.dockEdge == "right")
+  let showFullDock = (st.osState.dockMode == "permanent" || st.osState.dockExpanded == 1)
+
+  if (!showFullDock) {
+    let tabX = sw - 14
+    let tabY = math.floor(sh / 2) - 86
+    if (st.osState.dockYRatio >= 0) {
+      tabY = math.round(14 + (sh - 200) * math.max(0, math.min(1, st.osState.dockYRatio)))
+    } else if (st.osState.dockY >= 0) {
+      tabY = math.max(14, math.min(sh - 186, st.osState.dockY + 90))
+    }
+    let tabW = 14
+    let tabH = 172
+    let pDir = "left"
+    let eDock = "right"
+    if (st.osState.dockEdge == "left")   { tabX = 0; tabY = math.floor(sh / 2) - 86; tabW = 14; tabH = 172; pDir = "right"; eDock = "left" }
+    if (st.osState.dockEdge == "bottom") { tabX = math.floor(sw / 2) - 86; tabY = sh - 14; tabW = 172; tabH = 14; pDir = "up"; eDock = "bottom" }
+    if (st.osState.dockEdge == "top")    { tabX = math.floor(sw / 2) - 86; tabY = 0; tabW = 172; tabH = 14; pDir = "down"; eDock = "top" }
+
+    let edgeTab = ui.box(desktopRoot, {
+      pos: "fixed", x: tabX, y: tabY, w: tabW, h: tabH,
+      bg: "rgba(255,255,255,0.055)", border: "rgba(255,255,255,0.16)",
+      radius: 10, edgeDock: eDock, reactiveGlow: rg,
+      proximityFade: st.edgeProxFade(0), proximityDist: st.edgeProxDist(), minAlpha: 0.0,
+      pullGesture: pDir, pullW: 96, pullH: 380, pullBg: th.surface, pullBorder: th.accentBorder, pullLabel: "APPS",
+      z: 142
+    })
+    ui.on(edgeTab, "contextmenu", fn(ev) {
+      st.osState.drawer = "none"
+      st.osState.ctxMenu = { kind: "dock", tileId: "", x: ev.x, y: ev.y, showOptions: 0 }
+      st.requestRender()
+    })
+    ui.draggable(edgeTab, {
+      bounds: { x: 0, y: 0, w: sw, h: sh },
+      onClick: fn() {
+        st.osState.ctxMenu = null
+        st.osState.dockExpanded = 1
+        st.requestRender()
+      },
+      onEnd: fn(ev) {
+        let pulled = 0
+        if (st.osState.dockEdge == "right" && ev.dx < -16) { pulled = 1 }
+        if (st.osState.dockEdge == "left" && ev.dx > 16) { pulled = 1 }
+        if (st.osState.dockEdge == "bottom" && ev.dy < -16) { pulled = 1 }
+        if (st.osState.dockEdge == "top" && ev.dy > 16) { pulled = 1 }
+        if (pulled == 1) {
+          st.osState.ctxMenu = null
+          st.osState.dockExpanded = 1
+        }
+        st.requestRender()
+      }
+    })
+  } else {
+    renderDockExpanded(desktopRoot, th, sw, sh, flt, rg, isVert)
+  }
+
+  renderBottomSwipeHandles(desktopRoot, th, sw, sh, rg)
+}
