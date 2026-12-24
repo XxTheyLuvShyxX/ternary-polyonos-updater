@@ -1,0 +1,70 @@
+//@MODULE: bus_pulse
+//@NAME: Modules & Event Bus
+//@VERSION: 1.0.0
+//@AUTHOR: POLYON Core
+//@DESC: Live drop-in module manager, toggle switches, hot-reload button, and real-time Event Bus monitor
+//@SLOTS: settings.category
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+import "system/modloader.poly" as modloader
+import "system/ui_kit.poly" as kit
+import "system_apps/settings_kit.poly" as sk
+
+// Register a drop-in Settings category automatically (zero edits to settings.poly or settings_search.poly!)
+bus.registerSettingsCategory(
+  "bus_pulse",
+  "mod_bus_live",
+  "Modules & Event Bus",
+  "layers",
+  "modules plugins extensions drop-in event bus hot reload slots",
+  fn(p, th, rg) {
+    let mods = modloader.getModules()
+    let activeN = 0
+    for m in mods {
+      if (m.status == "ACTIVE") { activeN = activeN + 1 }
+    }
+    sk.mkHeroCard(p, th, rg, "layers", "Drop-In Modules & Event Bus",
+      to_str(activeN) + " active of " + to_str(len(mods)) + " module(s) in polyon-c/os/modules/  ·  " + to_str(bus.getListenerCount()) + " bus listeners",
+      "BUS LIVE", 1)
+
+    let cAct = sk.mkGroupCard(p, th, rg)
+    let actRow = ui.box(cAct, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(actRow, "Rescan & Hot-Reload Modules", 1, fn() { modloader.reloadAll() })
+    kit.mkPill(actRow, "Emit Test Ping Event", 0, fn() {
+      bus.emit("bus.ping", { source: "Settings" })
+      st.requestRender()
+    })
+
+    let cList = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cList, th, "Discovered Drop-In Modules (polyon-c/os/modules/)")
+    for m in mods {
+      let mid = m.id
+      let isOn = st.pick(m.status == "ACTIVE", 1, 0)
+      let sub = "v" + to_str(m.version) + " · " + to_str(m.path) + " · " + to_str(m.status)
+      if (len(to_str(m.error)) > 0) { sub = sub + " (" + to_str(m.error) + ")" }
+      sk.mkToggleRow(cList, th, to_str(m.name), sub, isOn, fn(v) {
+        modloader.toggleModule(mid, v)
+      })
+    }
+
+    let cLog = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cLog, th, "Live Event Bus Activity (Last 12 Events)")
+    let evs = bus.getEventLog()
+    if (len(evs) == 0) {
+      ui.text(cLog, "No bus events recorded yet.", { size: 10.5, fg: th.muted })
+    } else {
+      let i = 0
+      while (i < len(evs) && i < 12) {
+        let ev = evs[i]
+        sk.mkInfoRow(cLog, th, to_str(ev.event), to_str(ev.time) + " · " + to_str(ev.listeners) + " listener(s)", i == 0)
+        i = i + 1
+      }
+    }
+  }
+)
+
+// Subscribe to core OS lifecycle events to prove live bus dispatch
+bus.on("bus.ping", "bus_pulse", fn(ev) {
+  st.pushNote("POLYON Event Bus", "Live ping received at " + to_str(ev.time) + " — Drop-In Module Bus is active.")
+})

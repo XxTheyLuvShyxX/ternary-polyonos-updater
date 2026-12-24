@@ -7,6 +7,8 @@ import "system/themes.poly" as thm
 import "system/state.poly" as st
 import "system/wm.poly" as wm
 import "system/updater.poly" as upd
+import "system/bus.poly" as bus
+import "system/modloader.poly" as modloader
 import "system/shell_top.poly" as topShell
 import "system/shell_dock.poly" as dockShell
 import "system/shell_overlays.poly" as overlays
@@ -84,6 +86,11 @@ fn renderDesktop() {
     renderDesktop()
   })
 
+  // 1b. Pre-desktop boot.screen slot (e.g. drop-in oobe.poly First-Boot Setup)
+  if (bus.renderBootScreen(desktopRoot, th, sw, sh, rg) == 1) {
+    return
+  }
+
   // 2. If locked, render ONLY the opaque phone-style Lock Screen (zero icon bleed-through, full 60 FPS)
   if (st.osState.locked == 1) {
     overlays.renderLockScreenOverlay(desktopRoot, th, sw, sh, rg, hasLiveWp)
@@ -115,6 +122,7 @@ fn renderDesktop() {
   overlays.renderToastBanner(desktopRoot, th, sw, sh, rg)
   overlays.renderUacShieldOverlay(desktopRoot, th, sw, sh, rg)
   overlays.renderUpdatePromptOverlay(desktopRoot, th, sw, sh, rg)
+  bus.renderSlot("desktop.overlay", desktopRoot, { th: th, sw: sw, sh: sh, rg: rg })
 
   // Live Performance HUD Overlay (when enabled in Gaming & GPU Settings)
   if (st.osState.perfHud == 1) {
@@ -227,6 +235,8 @@ if (bootStg != null && bootStg.capBytes > 0) {
 }
 wm.discoverApps()
 upd.bootInit()
+modloader.discoverAndLoad()
+bus.emit("os.booted", { version: st.osState.osVersion })
 if (st.osState.startupApps != null && len(st.osState.startupApps) > 0) {
   for saId in st.osState.startupApps {
     wm.openApp(saId)

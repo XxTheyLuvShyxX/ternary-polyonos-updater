@@ -5,6 +5,7 @@
 //@HIDDEN: 1
 
 import "system/state.poly" as st
+import "system/bus.poly" as bus
 
 fn currentHour24() {
   let t = sys.time()
@@ -342,6 +343,7 @@ fn checkForUpdates(isManual) {
     source: sourceLabel
   }
   st.osState.updateStatusMsg = "POLYON v" + newVer + " found (" + to_str(len(changed)) + " changed module(s))."
+  bus.emit("update.available", { version: newVer, changedCount: len(changed) })
   st.saveOsState()
 
   if (st.osState.autoDownloadUpd == 1) {
@@ -412,6 +414,7 @@ fn applyStagedUpdate() {
   st.osState.rollbackVersion = meta.prevVersion
   st.osState.updateStatusMsg = "Applied POLYON v" + newVer + " (" + to_str(appliedCount) + " module(s)). Rollback snapshot saved."
   st.saveOsState()
+  bus.emit("update.applied", { version: newVer, appliedCount: appliedCount })
   st.pushNote("POLYON Updated to v" + newVer, "Applied " + to_str(appliedCount) + " verified module(s). Previous v" + meta.prevVersion + " saved for 1-click rollback.")
   st.requestRender()
   return 1

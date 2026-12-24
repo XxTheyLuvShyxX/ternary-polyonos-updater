@@ -1,0 +1,115 @@
+//@POLYON_APP
+//@NAME: POLYON Drop-In Module Loader
+//@AUTHOR: POLYON Core
+//@DESC: Auto-discovers, parses metadata headers, isolates faults, and hot-reloads drop-in .poly modules in polyon-c/os/modules/
+//@HIDDEN: 1
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+
+let loadedModules = []
+
+fn isModuleDisabled(modId) {
+  if (st.osState.disabledModules == null) { return 0 }
+  let mid = to_str(modId)
+  for d in st.osState.disabledModules {
+    if (to_str(d) == mid) { return 1 }
+  }
+  return 0
+}
+
+fn parseModuleMeta(relPath, src) {
+  let id = str.replace(relPath, "modules/", "")
+  id = str.replace(id, ".poly", "")
+  let meta = {
+    id: id,
+    path: relPath,
+    name: id,
+    version: "1.0.0",
+    author: "POLYON",
+    desc: "Drop-in POLYON module",
+    slots: "",
+    status: "PENDING",
+    error: ""
+  }
+  let lines = str.split(to_str(src), "\n")
+  let i = 0
+  while (i < len(lines) && i < 24) {
+    let ln = str.trim(to_str(lines[i]))
+    if (str.starts(ln, "//@MODULE:") == 1)  { meta.id = str.trim(str.replace(ln, "//@MODULE:", "")) }
+    if (str.starts(ln, "//@NAME:") == 1)    { meta.name = str.trim(str.replace(ln, "//@NAME:", "")) }
+    if (str.starts(ln, "//@VERSION:") == 1) { meta.version = str.trim(str.replace(ln, "//@VERSION:", "")) }
+    if (str.starts(ln, "//@AUTHOR:") == 1)  { meta.author = str.trim(str.replace(ln, "//@AUTHOR:", "")) }
+    if (str.starts(ln, "//@DESC:") == 1)    { meta.desc = str.trim(str.replace(ln, "//@DESC:", "")) }
+    if (str.starts(ln, "//@SLOTS:") == 1)   { meta.slots = str.trim(str.replace(ln, "//@SLOTS:", "")) }
+    i = i + 1
+  }
+  return meta
+}
+
+fn discoverAndLoad() {
+  sys.fs.mkdir("modules")
+  bus.clearAll()
+  loadedModules = []
+
+  let listing = sys.fs.list("modules")
+  if (listing == null || listing.files == null) {
+    return 0
+  }
+
+  let activeCount = 0
+  for fname in listing.files {
+    let fnStr = to_str(fname)
+    if (str.ends(str.lower(fnStr), ".poly") == 1) {
+      let rel = "modules/" + fnStr
+      let src = sys.fs.read(rel)
+      if (src != null && len(str.trim(src)) > 0) {
+        let meta = parseModuleMeta(rel, src)
+        if (isModuleDisabled(meta.id) == 1) {
+          meta.status = "DISABLED"
+          push(loadedModules, meta)
+        } else {
+          try {
+            sys.exec(rel, null, { bus: bus, state: st.osState, moduleId: meta.id })
+            meta.status = "ACTIVE"
+            activeCount = activeCount + 1
+          } catch (e) {
+            meta.status = "ERROR"
+            meta.error = to_str(e)
+          }
+          push(loadedModules, meta)
+        }
+      }
+    }
+  }
+  bus.emit("modules.loaded", { total: len(loadedModules), active: activeCount })
+  return activeCount
+}
+
+fn reloadAll() {
+  let count = discoverAndLoad()
+  st.pushNote("POLYON Module Loader", "Hot-reloaded " + to_str(count) + " active drop-in module(s).")
+  st.requestRender()
+  return count
+}
+
+fn toggleModule(modId, enableVal) {
+  let mid = to_str(modId)
+  let next = []
+  if (st.osState.disabledModules != null) {
+    for d in st.osState.disabledModules {
+      if (to_str(d) != mid) { push(next, d) }
+    }
+  }
+  if (enableVal != 1) {
+    push(next, mid)
+  }
+  st.osState.disabledModules = next
+  st.saveOsState()
+  discoverAndLoad()
+  st.requestRender()
+}
+
+fn getModules() {
+  return loadedModules
+}

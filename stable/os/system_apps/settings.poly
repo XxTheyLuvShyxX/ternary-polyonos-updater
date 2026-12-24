@@ -5,6 +5,7 @@
 //@DESC: Full POLYON modular Settings hub with Home Dashboard, 20 categories, sub-tabs, and live NVRAM auto-save
 
 import "system/state.poly" as st
+import "system/bus.poly" as bus
 import "system/ui_kit.poly" as kit
 import "system/wm.poly" as wm
 import "system_apps/settings_kit.poly" as sk
@@ -119,6 +120,9 @@ fn renderSettingsSidebar(shell, th, rg, availH) {
       { id: "control_panel", grp: 5, label: "Control Panel (Admin)",   icon: "core" },
       { id: "about",         grp: 5, label: "About POLYON",            icon: "monitor" }
     ]
+    for mc in bus.getSettingsCategories() {
+      push(cats, { id: mc.id, grp: 6, label: mc.label, icon: mc.icon })
+    }
 
     let lastGrp = 0
     for ct in cats {
@@ -229,6 +233,8 @@ fn renderSettingsApp(body) {
   else if (cur == "ai")           { ssec.renderCatAi(rightPane, th, rg) }
   else if (cur == "update")       { ssec.renderCatUpdate(rightPane, th, rg) }
   else if (cur == "control_panel"){ ssec.renderCatControlPanel(rightPane, th, rg) }
+  else if (cur == "about")        { ssec.renderCatAbout(rightPane, th, rg, hwLive) }
+  else if (bus.renderSettingsCategory(cur, rightPane, th, rg) == 1) { }
   else                            { ssec.renderCatAbout(rightPane, th, rg, hwLive) }
 }
 

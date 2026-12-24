@@ -1,0 +1,196 @@
+//@POLYON_APP
+//@NAME: POLYON Event Bus & Slot Registry
+//@AUTHOR: POLYON Core
+//@DESC: Core pub/sub event bus, named UI slot registry, boot-screen takeover hooks, and drop-in Settings category registration
+//@HIDDEN: 1
+
+let listeners = []
+let slots = []
+let bootScreens = []
+let settingsCats = []
+let eventLog = []
+
+fn clearAll() {
+  listeners = []
+  slots = []
+  bootScreens = []
+  settingsCats = []
+}
+
+fn off(modId) {
+  let mid = to_str(modId)
+  let nextL = []
+  for item in listeners {
+    if (to_str(item.modId) != mid) { push(nextL, item) }
+  }
+  listeners = nextL
+
+  let nextS = []
+  for item in slots {
+    if (to_str(item.modId) != mid) { push(nextS, item) }
+  }
+  slots = nextS
+
+  let nextB = []
+  for item in bootScreens {
+    if (to_str(item.modId) != mid) { push(nextB, item) }
+  }
+  bootScreens = nextB
+
+  let nextC = []
+  for item in settingsCats {
+    if (to_str(item.modId) != mid) { push(nextC, item) }
+  }
+  settingsCats = nextC
+}
+
+fn on(eventName, modId, handlerFn) {
+  let evName = to_str(eventName)
+  let mid = to_str(modId)
+  let next = []
+  for item in listeners {
+    if (!(to_str(item.event) == evName && to_str(item.modId) == mid)) {
+      push(next, item)
+    }
+  }
+  push(next, { event: evName, modId: mid, fnRef: handlerFn })
+  listeners = next
+  return 1
+}
+
+fn emit(eventName, payload) {
+  let evName = to_str(eventName)
+  let t = sys.time()
+  let nextLog = [{ event: evName, time: to_str(t.localTime), listeners: 0 }]
+  let fired = 0
+  for item in listeners {
+    if (to_str(item.event) == evName || to_str(item.event) == "*") {
+      try {
+        let cb = item.fnRef
+        cb({ event: evName, data: payload, time: to_str(t.localTime) })
+        fired = fired + 1
+      } catch (e) {
+        // Isolate module faults so a broken drop-in module never crashes POLYON
+      }
+    }
+  }
+  nextLog[0].listeners = fired
+  let i = 0
+  while (i < len(eventLog) && i < 24) {
+    push(nextLog, eventLog[i])
+    i = i + 1
+  }
+  eventLog = nextLog
+  return fired
+}
+
+fn getEventLog() {
+  return eventLog
+}
+
+fn getListenerCount() {
+  return len(listeners)
+}
+
+fn registerSlot(slotName, modId, renderFn) {
+  let sName = to_str(slotName)
+  let mid = to_str(modId)
+  let next = []
+  for item in slots {
+    if (!(to_str(item.slot) == sName && to_str(item.modId) == mid)) {
+      push(next, item)
+    }
+  }
+  push(next, { slot: sName, modId: mid, fnRef: renderFn })
+  slots = next
+  return 1
+}
+
+fn renderSlot(slotName, parent, ctx) {
+  let sName = to_str(slotName)
+  let count = 0
+  for item in slots {
+    if (to_str(item.slot) == sName) {
+      try {
+        let cb = item.fnRef
+        cb(parent, ctx)
+        count = count + 1
+      } catch (e) {
+        // Fault-isolated slot rendering
+      }
+    }
+  }
+  return count
+}
+
+fn getSlotCount() {
+  return len(slots)
+}
+
+// Full-screen pre-desktop boot screen slot (used by oobe.poly and recovery tools)
+fn registerBootScreen(modId, renderFn) {
+  let mid = to_str(modId)
+  let next = []
+  for item in bootScreens {
+    if (to_str(item.modId) != mid) { push(next, item) }
+  }
+  push(next, { modId: mid, fnRef: renderFn })
+  bootScreens = next
+  return 1
+}
+
+fn renderBootScreen(desktopRoot, th, sw, sh, rg) {
+  for item in bootScreens {
+    try {
+      let cb = item.fnRef
+      let handled = cb(desktopRoot, th, sw, sh, rg)
+      if (handled == 1) { return 1 }
+    } catch (e) {
+      // Never block boot if a boot-screen module errors
+    }
+  }
+  return 0
+}
+
+// Drop-in Settings Category registration (auto-mounts into Settings sidebar + Settings Search)
+fn registerSettingsCategory(modId, catId, label, icon, keywords, renderFn) {
+  let cid = to_str(catId)
+  let mid = to_str(modId)
+  let next = []
+  for item in settingsCats {
+    if (!(to_str(item.id) == cid || (to_str(item.modId) == mid && to_str(item.id) == cid))) {
+      push(next, item)
+    }
+  }
+  push(next, {
+    modId: mid,
+    id: cid,
+    label: to_str(label),
+    icon: to_str(icon),
+    keywords: to_str(keywords),
+    fnRef: renderFn
+  })
+  settingsCats = next
+  return 1
+}
+
+fn getSettingsCategories() {
+  return settingsCats
+}
+
+fn renderSettingsCategory(catId, pane, th, rg) {
+  let cid = to_str(catId)
+  for item in settingsCats {
+    if (to_str(item.id) == cid) {
+      try {
+        let cb = item.fnRef
+        cb(pane, th, rg)
+        return 1
+      } catch (e) {
+        ui.text(pane, "Module render error (" + to_str(item.modId) + "): " + to_str(e), { size: 11, font: "mono", fg: "#FF5C77" })
+        return 1
+      }
+    }
+  }
+  return 0
+}

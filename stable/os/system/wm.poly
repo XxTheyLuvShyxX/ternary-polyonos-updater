@@ -5,6 +5,7 @@
 
 import "system/state.poly" as st
 import "system/security.poly" as sec
+import "system/bus.poly" as bus
 
 fn mergeTilesIntoFolder(dragId, targetId) {
   let dTile = findTile(dragId)
@@ -314,6 +315,7 @@ fn closeWindow(wid) {
   st.osState.windows = kept
   if (st.osState.snapBarActiveWin == wid) { st.osState.snapBarActiveWin = 0 }
   st.osState.snapAssist = null
+  bus.emit("window.closed", { winId: wid })
 }
 
 fn closeAllWindows() {
@@ -433,6 +435,7 @@ fn snapWindow(wid, zone, layoutId) {
   }
   focusWindow(wid)
   st.osState.snapBarActiveWin = 0
+  bus.emit("window.snapped", { winId: wid, zone: zone, layout: layoutId })
   let placed = [wid]
   if (layoutId != "" && zone != "full" && countSnapCandidates(placed) > 0) {
     let emptyZ = getCompanionZones(layoutId, zone)

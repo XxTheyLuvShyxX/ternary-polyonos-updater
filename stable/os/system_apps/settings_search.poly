@@ -5,6 +5,7 @@
 //@DESC: Deep per-setting search index, category-grouped result cards, recent searches, and recently used settings
 
 import "system/state.poly" as st
+import "system/bus.poly" as bus
 import "system_apps/settings_kit.poly" as sk
 
 fn idxCore() {
@@ -82,6 +83,17 @@ fn getAllItems() {
   let out = []
   for a in idxCore() { push(out, a) }
   for b in idxExtra() { push(out, b) }
+  for mc in bus.getSettingsCategories() {
+    push(out, {
+      t: to_str(mc.label),
+      p: "Modules > " + to_str(mc.label),
+      c: to_str(mc.id),
+      s: "main",
+      i: to_str(mc.icon),
+      cn: "Modules",
+      k: "module extension " + to_str(mc.keywords) + " " + to_str(mc.label)
+    })
+  }
   return out
 }
 
