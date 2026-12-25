@@ -1,11 +1,11 @@
 {
-  "version": "31.8",
+  "version": "31.9",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.8",
-  "notes": "Instant GitHub CDN cache-busting on manifest and delta downloads",
+  "title": "POLYON v31.9",
+  "notes": "Modern adaptive Settings desktop live widget with clickable header, quick-jump bento cards, and live theme swatch bar",
   "sigAlgo": "Ed25519",
-  "signature": "ORnp+WaMjb7rFnGFSz3Cg4umjT1OYw7qR4/8jW0CFqPUQbtK9OEBJl4egAE37caf79Lr5SKYpdSIYUw1Asf3CA==",
+  "signature": "p6M7wSpCRdF/K/F4v+ZecoM/yD4Mq7uaeNULGWvF3RrnNXzylSjI/92f3y/hg+S56RclWsAFmWtBuo8xci76Dg==",
   "files": [
     {
       "path": "boot.poly",
@@ -51,8 +51,8 @@
     },
     {
       "path": "system/shell_overlays.poly",
-      "sha256": "6da1f0713d221b3c3f01e9a105d4e26958e5f6e8bb102df04fa1e2b7a7557d14",
-      "size": 68059,
+      "sha256": "daa3d503a66c6b92fc52073310c7fe99f074f4a800fc20c1cadd35eeb51c41de",
+      "size": 71344,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_overlays.poly"
     },
     {
