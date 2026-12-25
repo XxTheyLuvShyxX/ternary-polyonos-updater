@@ -593,6 +593,16 @@ fn renderCatAbout(p, th, rg, hwLive) {
     st.pushNote("Copied", "System specifications copied to clipboard.")
   })
 
+  let cSetup = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cSetup, th, "First-Boot Setup Wizard")
+  ui.text(cSetup, "Re-run the A-to-Z POLYON Setup Wizard to update your locale, recovery key, lock, AI Vision, or My AI mode without wiping any files.", { size: 10.2, fg: th.muted })
+  let sRow = ui.box(cSetup, { layout: "grid", cols: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8, w: "100%" })
+  kit.mkPill(sRow, "Re-Run First-Boot Setup", 1, fn() {
+    sys.nvram.set("oobe_completed", "0")
+    sys.nvram.set("oobe_step", "1")
+    st.requestRender()
+  })
+
   let cDev = sk.mkGroupCard(p, th, rg)
   sk.mkSectionLbl(cDev, th, "Developer Options")
   sk.mkToggleRow(cDev, th, "Developer Mode", "Reveal advanced tools (Modules & Event Bus monitor) in Settings", st.osState.devMode, fn(v) {
