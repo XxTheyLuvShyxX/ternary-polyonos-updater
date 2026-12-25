@@ -1,11 +1,11 @@
 {
-  "version": "31.6",
+  "version": "31.7",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.6",
-  "notes": "Automatic deleted-file sync in POLYON Updater with rollback backup (never touches apps/ or data/)",
+  "title": "POLYON v31.7",
+  "notes": "removed bad apps",
   "sigAlgo": "Ed25519",
-  "signature": "ABdZsgak1j4COL9AsX2Mkca/MCnc58WhlfvUAzl84HOk6+eyDI57i/fuMGCGYwjJ63oLX/jAdNrqDlnNXQ/zDg==",
+  "signature": "Mu5uKnehTI1Db7WiJCW+ukPeblbod6HZGuxMP+RIiWRd+qIJs2iUe+eZ44+EGNTykfJHwyYu+kJfL5O0EhlxDQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -90,24 +90,6 @@
       "sha256": "345b4d04b2a555ef87723f1c8b58da79efd0cae1e937ded5f2aa8bd4fb6f8a9b",
       "size": 22331,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/wm.poly"
-    },
-    {
-      "path": "system_apps/files.poly",
-      "sha256": "7115ac13d9cb81681334de47203260d152136dc8b5a60d5224291405be9729a2",
-      "size": 7117,
-      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/files.poly"
-    },
-    {
-      "path": "system_apps/monitor.poly",
-      "sha256": "a5090735e6e2c27a881a7470196e43f0ce96f96d43df3ac6879a7f2233ae9e73",
-      "size": 2814,
-      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/monitor.poly"
-    },
-    {
-      "path": "system_apps/polybench.poly",
-      "sha256": "fd00f8430a12f969a43d6c63ed7048cfcf6ae68b5003248e1f1cd80de98b8d77",
-      "size": 22526,
-      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/polybench.poly"
     },
     {
       "path": "system_apps/settings.poly",
