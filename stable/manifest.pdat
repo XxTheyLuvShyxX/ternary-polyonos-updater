@@ -1,11 +1,11 @@
 {
-  "version": "31.1",
+  "version": "31.2",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.1",
-  "notes": "Developer Mode gating for Modules/Bus + automatic post-update hot-reload",
+  "title": "POLYON v31.2",
+  "notes": "Non-blocking background GitHub auto-check on boot",
   "sigAlgo": "Ed25519",
-  "signature": "nZzKwptuS8ai5h7b6xka6OCgaJXRmF4kSeAlslVq9S/PxcXomOe/xo6Kw9Uxe4iNKG3GgNwNsoaa/LaQ2MjnBQ==",
+  "signature": "/G5G9fqmZn/j5vlH87vJHvvN/Ne5Gltmq1uCnCi1LAXWhtK55S4uJgrcDG1Vkb9wmxMm3AY9827C4vOdjtyHBg==",
   "files": [
     {
       "path": "boot.poly",
@@ -75,8 +75,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "1a0f46bbf917f27cd82e8ade15e878bfbcf23d6a1b8484830991bf5a8b514f98",
-      "size": 21571,
+      "sha256": "4d5726156219e252df819546f343dbc0624a917dc58988f289f4436f59efc414",
+      "size": 21856,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {

@@ -568,9 +568,18 @@ fn simulateTamperedManifest() {
 fn bootInit() {
   refreshRollbackMeta()
   if (st.osState.autoUpdateCheck == 1 && st.osState.pauseUpdates == "active") {
-    // Silent check against local or configured manifest on boot
     let feedUrl = str.trim(to_str(st.osState.updateFeedUrl))
-    if (len(feedUrl) == 0 && sys.fs.exists("updates/manifest.pdat") == 1) {
+    if (len(feedUrl) > 0 && (str.starts(feedUrl, "http://") == 1 || str.starts(feedUrl, "https://") == 1)) {
+      // Non-blocking background check 2.5s after desktop boots (zero boot lag)
+      sys.spawn(fn() {
+        sys.sleep(2500)
+        try {
+          checkForUpdates(0)
+        } catch (e) {
+          // Stay silent on boot if offline
+        }
+      })
+    } else if (sys.fs.exists("updates/manifest.pdat") == 1) {
       checkForUpdates(0)
     }
   }
