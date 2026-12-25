@@ -1,11 +1,11 @@
 {
-  "version": "31.10",
+  "version": "31.11",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.10",
-  "notes": "POLYON OS v31.10 update",
+  "title": "POLYON v31.11",
+  "notes": "Scrollable auto-fitting Settings live widget and removed version bloat pill",
   "sigAlgo": "Ed25519",
-  "signature": "oH4bp/SNqnDpVsyDnRyqsa79g4DuvRPvKO2Matrr1df/E6HLQkIH9IMfbXrH8vM0fPCQI1WT/gr79DKkM6A0AA==",
+  "signature": "eo5mCJVQNEtq2JpcNxPmbqfqsOn9TlM9ZlvqXDzgDI5UxqcIObJ5hobF4SpPwy2rjiJSR0qyLbBH4rolDPHFDQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -51,8 +51,8 @@
     },
     {
       "path": "system/shell_overlays.poly",
-      "sha256": "daa3d503a66c6b92fc52073310c7fe99f074f4a800fc20c1cadd35eeb51c41de",
-      "size": 71344,
+      "sha256": "7843236927ae72408a154d84df39161fce955e1d5fd6f834988f64e63ab0d145",
+      "size": 71212,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_overlays.poly"
     },
     {

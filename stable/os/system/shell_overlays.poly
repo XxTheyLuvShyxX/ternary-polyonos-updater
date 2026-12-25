@@ -18,23 +18,26 @@ fn openSettingsCat(catId) {
 fn renderSettingsLiveWidget(tileBox, tl, th) {
   let wW = st.pick(tl.w != null, tl.w, 260)
   let wH = st.pick(tl.h != null, tl.h, 180)
-  let isTall = (wH >= 195)
-  let isWide = (wW >= 290)
+  let scrollH = math.max(54, wH - 52)
 
-  // Quick-jump bento grid (each tile opens Settings directly to that exact page)
+  // Scrollable inner viewport: strictly fits inside widget bounds at ANY size with automatic scrollbar when compact
+  let sc = ui.box(tileBox, {
+    layout: "col", gap: 7, w: "100%", h: scrollH, pad: "0 10 4 0",
+    scroll: 1, scrollKey: "widget_settings_" + to_str(tl.id), overflow: "hidden",
+    bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  })
+
   let items = [
     { cat: "themes",      ico: "palette", t: "Themes",   s: th.name },
     { cat: "connections", ico: "wifi",    t: "Network",  s: st.pick(st.osState.wifi == 1, "Connected", "Offline") },
-    { cat: "update",      ico: "bolt",    t: "Updates",  s: st.pick(st.osState.updateAvailable == 1, "Update Ready", "v" + to_str(st.osState.osVersion)) },
-    { cat: "security",    ico: "lock",    t: "Security", s: st.pick(st.osState.guardianRealTime == 1, "Protected", "Review") }
+    { cat: "update",      ico: "bolt",    t: "Updates",  s: st.pick(st.osState.updateAvailable == 1, "Update Ready", "Up to date") },
+    { cat: "security",    ico: "lock",    t: "Security", s: st.pick(st.osState.guardianRealTime == 1, "Protected", "Review") },
+    { cat: "display",     ico: "monitor", t: "Display",  s: to_str(st.osState.uiScale) + "% · " + st.pick(st.osState.nightLight == 1, "Warm", "Std") },
+    { cat: "sound",       ico: "vol",     t: "Audio",    s: st.pick(st.osState.sound == 1, to_str(st.osState.volume) + "%", "Muted") }
   ]
-  if (isTall || isWide) {
-    push(items, { cat: "display", ico: "monitor", t: "Display", s: to_str(st.osState.uiScale) + "% · " + st.pick(st.osState.nightLight == 1, "Warm", "Std") })
-    push(items, { cat: "sound",   ico: "vol",     t: "Audio",   s: st.pick(st.osState.sound == 1, to_str(st.osState.volume) + "%", "Muted") })
-  }
 
   let minCol = st.pick(wW >= 320, "108px", "96px")
-  let grid = ui.box(tileBox, {
+  let grid = ui.box(sc, {
     layout: "grid", cols: "repeat(auto-fill, minmax(" + minCol + ", 1fr))", gap: 7, w: "100%", overflow: "hidden",
     bg: "rgba(0,0,0,0)", noHoverBorder: 1
   })
@@ -54,46 +57,44 @@ fn renderSettingsLiveWidget(tileBox, tl, th) {
     ui.on(card, "click", fn() { openSettingsCat(targetCat) })
   }
 
-  // Live theme swatch bar + quick toggles when widget has room
-  if (wH >= 165) {
-    let foot = ui.box(tileBox, {
-      layout: "row", justify: "space-between", align: "center", gap: 8, w: "100%", pad: "6 10",
-      radius: 13, bg: "rgba(0,0,0,0.28)", border: th.border, overflow: "hidden"
+  // Live theme swatch bar + quick toggles (scrolls cleanly inside the widget)
+  let foot = ui.box(sc, {
+    layout: "row", justify: "space-between", align: "center", gap: 8, w: "100%", pad: "6 10",
+    radius: 13, bg: "rgba(0,0,0,0.28)", border: th.border, overflow: "hidden"
+  })
+  let swRow = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let swList = [
+    { id: "violet", hex: "#9D6BFF" }, { id: "solar", hex: "#FF5E00" },
+    { id: "gold",   hex: "#E5A93C" }, { id: "crimson", hex: "#FF3B5C" },
+    { id: "emerald", hex: "#2EE58B" }, { id: "cyan", hex: "#29D3FF" }
+  ]
+  for sw in swList {
+    let sid = sw.id
+    let act = (st.osState.themeId == sid)
+    let dot = ui.box(swRow, {
+      w: st.pick(act, 18, 14), h: st.pick(act, 18, 14), radius: 9,
+      bg: sw.hex, border: st.pick(act, "#FFFFFF", "none")
     })
-    let swRow = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-    let swList = [
-      { id: "violet", hex: "#9D6BFF" }, { id: "solar", hex: "#FF5E00" },
-      { id: "gold",   hex: "#E5A93C" }, { id: "crimson", hex: "#FF3B5C" },
-      { id: "emerald", hex: "#2EE58B" }, { id: "cyan", hex: "#29D3FF" }
-    ]
-    for sw in swList {
-      let sid = sw.id
-      let act = (st.osState.themeId == sid)
-      let dot = ui.box(swRow, {
-        w: st.pick(act, 18, 14), h: st.pick(act, 18, 14), radius: 9,
-        bg: sw.hex, border: st.pick(act, "#FFFFFF", "none")
-      })
-      ui.on(dot, "click", fn() {
-        st.osState.themeId = sid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
-      })
-    }
-    let qBtns = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-    let nlBtn = ui.box(qBtns, {
-      pad: "4 8", radius: 8, layout: "center",
-      bg: st.pick(st.osState.nightLight == 1, th.accentSoft, "rgba(255,255,255,0.05)"),
-      border: st.pick(st.osState.nightLight == 1, th.accentBorder, th.border)
+    ui.on(dot, "click", fn() {
+      st.osState.themeId = sid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
     })
-    ui.icon(nlBtn, "sun", { w: 12, h: 12, fg: st.pick(st.osState.nightLight == 1, th.accent, th.muted) })
-    ui.on(nlBtn, "click", fn() { st.osState.nightLight = st.pick(st.osState.nightLight == 1, 0, 1); st.saveOsState(); st.requestRender() })
-
-    let muBtn = ui.box(qBtns, {
-      pad: "4 8", radius: 8, layout: "center",
-      bg: st.pick(st.osState.sound == 1, "rgba(255,255,255,0.05)", th.accentSoft),
-      border: st.pick(st.osState.sound == 1, th.border, th.accentBorder)
-    })
-    ui.icon(muBtn, "vol", { w: 12, h: 12, fg: st.pick(st.osState.sound == 1, th.fg, th.accent) })
-    ui.on(muBtn, "click", fn() { st.osState.sound = st.pick(st.osState.sound == 1, 0, 1); st.saveOsState(); st.requestRender() })
   }
+  let qBtns = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let nlBtn = ui.box(qBtns, {
+    pad: "4 8", radius: 8, layout: "center",
+    bg: st.pick(st.osState.nightLight == 1, th.accentSoft, "rgba(255,255,255,0.05)"),
+    border: st.pick(st.osState.nightLight == 1, th.accentBorder, th.border)
+  })
+  ui.icon(nlBtn, "sun", { w: 12, h: 12, fg: st.pick(st.osState.nightLight == 1, th.accent, th.muted) })
+  ui.on(nlBtn, "click", fn() { st.osState.nightLight = st.pick(st.osState.nightLight == 1, 0, 1); st.saveOsState(); st.requestRender() })
+
+  let muBtn = ui.box(qBtns, {
+    pad: "4 8", radius: 8, layout: "center",
+    bg: st.pick(st.osState.sound == 1, "rgba(255,255,255,0.05)", th.accentSoft),
+    border: st.pick(st.osState.sound == 1, th.border, th.accentBorder)
+  })
+  ui.icon(muBtn, "vol", { w: 12, h: 12, fg: st.pick(st.osState.sound == 1, th.fg, th.accent) })
+  ui.on(muBtn, "click", fn() { st.osState.sound = st.pick(st.osState.sound == 1, 0, 1); st.saveOsState(); st.requestRender() })
 }
 
 fn renderHomeTileBody(tileBox, tl, tid, isWidget, th, hwLive, ramLivePct) {
@@ -105,14 +106,14 @@ fn renderHomeTileBody(tileBox, tl, tid, isWidget, th, hwLive, ramLivePct) {
     ui.on(wLeft, "click", fn() { wm.openApp(tid) })
 
     if (tid == "settings") {
-      let badgeTxt = st.pick(st.osState.updateAvailable == 1, "UPDATE", "v" + to_str(st.osState.osVersion))
-      let badge = ui.box(wHead, {
-        pad: "3 8", radius: 9, layout: "center",
-        bg: st.pick(st.osState.updateAvailable == 1, "rgba(60,227,142,0.16)", th.accentSoft),
-        border: st.pick(st.osState.updateAvailable == 1, "rgba(60,227,142,0.45)", th.accentBorder)
-      })
-      ui.text(badge, badgeTxt, { size: 8.8, weight: 700, font: "mono", fg: st.pick(st.osState.updateAvailable == 1, "#3CE38E", th.accent2) })
-      ui.on(badge, "click", fn() { openSettingsCat("update") })
+      if (st.osState.updateAvailable == 1) {
+        let badge = ui.box(wHead, {
+          pad: "3 8", radius: 9, layout: "center",
+          bg: "rgba(60,227,142,0.16)", border: "rgba(60,227,142,0.45)"
+        })
+        ui.text(badge, "UPDATE", { size: 8.8, weight: 700, font: "mono", fg: "#3CE38E" })
+        ui.on(badge, "click", fn() { openSettingsCat("update") })
+      }
       renderSettingsLiveWidget(tileBox, tl, th)
     } else {
       ui.text(wHead, "LIVE", { size: 9, font: "mono", fg: th.accent2 })
