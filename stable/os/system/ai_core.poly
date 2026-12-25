@@ -12,28 +12,34 @@ let lastAgentReply = null
 let agentCatalog = []
 
 fn getStatus() {
-  try {
-    return ai.status()
-  } catch (e) {
-    return {
-      ok: false,
-      dllLoaded: false,
-      backend: "BRIDGE_UNAVAILABLE",
-      zeroHttp: true,
-      cpuCores: 0,
-      loadedCount: 0,
-      slots: [],
-      initError: to_str(e)
-    }
+  let out = {
+    ok: false,
+    dllLoaded: false,
+    backend: "BRIDGE_UNAVAILABLE",
+    zeroHttp: true,
+    cpuCores: 0,
+    loadedCount: 0,
+    slots: [],
+    initError: ""
   }
+  try {
+    let s = ai.status()
+    if (s != null) { out = s }
+  } catch (e) {
+    out.initError = to_str(e)
+  }
+  return out
 }
 
 fn getModels() {
+  let out = []
   try {
-    return ai.models()
+    let m = ai.models()
+    if (m != null) { out = m }
   } catch (e) {
-    return []
+    out = []
   }
+  return out
 }
 
 fn loadModelSlot(path, slotName) {
@@ -123,15 +129,17 @@ fn invokeAgent(agentId, taskText) {
     st.pushNote("POLYON Agent Swarm", "Agent not found: " + rel)
     return null
   }
+  let ok = 0
   try {
     bus.emit("ai.agent.invoked", { agent: to_str(agentId), task: to_str(taskText) })
     sys.exec(rel, null, { bus: bus, state: st.osState, agentTask: to_str(taskText), aiCore: { getStatus: getStatus, getModels: getModels } })
     st.requestRender()
-    return 1
+    ok = 1
   } catch (e) {
     st.pushNote("POLYON Agent Swarm", "Agent error (" + to_str(agentId) + "): " + to_str(e))
-    return 0
+    ok = 0
   }
+  return ok
 }
 
 fn getLastAgentReply() {

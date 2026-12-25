@@ -1,11 +1,11 @@
 {
-  "version": "32.0.1",
+  "version": "32.0.2",
   "channel": "stable",
   "date": "2026-12-25",
-  "title": "POLYON v32.0.1",
-  "notes": "Fix .poly truthiness check for Kotlin Boolean returns from native ai.* syscalls so NATIVE DLL LIVE and live 5120x5120 AVX2 benchmark results display immediately.",
+  "title": "POLYON v32.0.2",
+  "notes": "Fix My AI status badge & CPU thread readout (avoid return inside try/catch in system/ai_core.poly).",
   "sigAlgo": "Ed25519",
-  "signature": "hyYLvF+lMTGyxUu68t3QCAErVycTEU8CfWkpuAT7SH/C+9A2wYS72Us2WkojdtQbi6cnhTekAVWhKWpM9OaRAg==",
+  "signature": "uPrbRj/HpyaIyLxoydg3DmdTm/vbzSS18mmKsVdmIzu8U1fB1Q0Lp+A3TofIEfX5rrkXVeOLIqqPwGvrOibECQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -51,8 +51,8 @@
     },
     {
       "path": "system/ai_core.poly",
-      "sha256": "f1cfb35ad9434bbd60609fe40a9cb95f907e16c21f57b2329b582008e31f344e",
-      "size": 4849,
+      "sha256": "5c28159ca5c39e54ab926e2efc0e37a98fae8da3e0143952911b8be41a61b4bd",
+      "size": 4980,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/ai_core.poly"
     },
     {
