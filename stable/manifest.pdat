@@ -1,11 +1,11 @@
 {
-  "version": "32.0.0",
+  "version": "32.0.1",
   "channel": "stable",
   "date": "2026-12-25",
-  "title": "POLYON v32.0.0",
-  "notes": "POLYON Native AI Suite: My AI (TritEngine v4 zero-HTTP console + live AVX2 benchmark), AI Guardian local SHA-256/entropy shield, and Qwen4-35B-A3B Coding & Research drop-in agents.",
+  "title": "POLYON v32.0.1",
+  "notes": "Fix .poly truthiness check for Kotlin Boolean returns from native ai.* syscalls so NATIVE DLL LIVE and live 5120x5120 AVX2 benchmark results display immediately.",
   "sigAlgo": "Ed25519",
-  "signature": "UrjoF1GUGJuwsu+o2L9NdS1q1hA+ijbzVJoFQHTvFinKG/JxOVSWaOJDYf0Y/eZdMT+bdIB4NUdip7g42XGQAQ==",
+  "signature": "hyYLvF+lMTGyxUu68t3QCAErVycTEU8CfWkpuAT7SH/C+9A2wYS72Us2WkojdtQbi6cnhTekAVWhKWpM9OaRAg==",
   "files": [
     {
       "path": "boot.poly",
@@ -27,8 +27,8 @@
     },
     {
       "path": "modules/my_ai.poly",
-      "sha256": "d0afae7872afd133a8cb49481a4a5402b3e3aa3457a72ad099602c12b8f93782",
-      "size": 4753,
+      "sha256": "a7d86e2e5d426a1daa823fb77ffb0227b52bf50c96ad8a760f260bf35a5eca35",
+      "size": 4701,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/my_ai.poly"
     },
     {
@@ -45,20 +45,20 @@
     },
     {
       "path": "modules/agents/researcher.poly",
-      "sha256": "ed7fcbf52c008872a4e0800baa9f0f296d5eb3d84d1a5aa55b679c043ebd92df",
-      "size": 609,
+      "sha256": "4d721a9200cfb7952b157814a9282a9e6be68918b1faac294f08c06af0c4fc63",
+      "size": 601,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/agents/researcher.poly"
     },
     {
       "path": "system/ai_core.poly",
-      "sha256": "5d2bf4d8cf77814a884405b0dc77d630705d23febaf81b750d4e92260a0de15c",
-      "size": 4865,
+      "sha256": "f1cfb35ad9434bbd60609fe40a9cb95f907e16c21f57b2329b582008e31f344e",
+      "size": 4849,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/ai_core.poly"
     },
     {
       "path": "system/ai_guardian.poly",
-      "sha256": "095e243c48761f8facc06667c770f7540252200d5b45e0f49c6e2ea8773ed347",
-      "size": 3533,
+      "sha256": "79fb6555b388784cea6accf386e79df8383eb8c770045d8fb4cbc266db7466b7",
+      "size": 3477,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/ai_guardian.poly"
     },
     {

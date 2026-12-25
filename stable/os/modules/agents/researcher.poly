@@ -10,7 +10,7 @@ let mCount = 0
 if (models != null) { mCount = len(models) }
 
 let dllState = "DLL OFFLINE"
-if (status != null && status.dllLoaded == true) { dllState = "NATIVE AVX2 DLL LIVE" }
+if (status != null && status.dllLoaded) { dllState = "NATIVE AVX2 DLL LIVE" }
 
 bus.emit("ai.agent.reply", {
   agent: "Researcher",

@@ -40,7 +40,7 @@ fn loadModelSlot(path, slotName) {
   let slot = to_str(slotName)
   if (len(slot) == 0) { slot = "resident" }
   let res = ai.load(to_str(path), slot, 1)
-  if (res != null && res.ok == true) {
+  if (res != null && res.ok) {
     bus.emit("ai.model.loaded", { slot: slot, model: to_str(res.modelName), loadMs: res.loadMs })
     st.pushNote("My AI (TritEngine)", "Loaded " + to_str(res.modelName) + " into [" + slot + "] in " + to_str(math.round(res.loadMs)) + " ms (SHA-256 verified).")
   } else {
@@ -63,7 +63,7 @@ fn unloadModelSlot(slotName) {
 
 fn runNativeBench(dim, threads) {
   let res = ai.bench(dim, threads)
-  if (res != null && res.ok == true) {
+  if (res != null && res.ok) {
     lastBench = res
     let t1 = math.round(res.trit5_1t_ms * 100) / 100
     let tm = math.round(res.trit5_mt_ms * 100) / 100
