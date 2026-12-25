@@ -1,0 +1,101 @@
+//@POLYON_APP
+//@NAME: POLYON AI Guardian (Local Security Engine)
+//@AUTHOR: POLYON Core
+//@DESC: Zero-cloud native SHA-256 + Shannon entropy + binary/script anomaly scanner for polyon-c/os/
+//@HIDDEN: 1
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+
+let lastReport = null
+
+fn scanDirectoryFiles(relDir, outFindings, stats) {
+  let listing = sys.fs.list(relDir)
+  if (listing == null || listing.files == null) { return 0 }
+  for fname in listing.files {
+    let fStr = to_str(fname)
+    let rel = st.pick(len(relDir) > 0, relDir + "/" + fStr, fStr)
+    if (str.ends(str.lower(fStr), ".poly") == 1 || str.ends(str.lower(fStr), ".pdat") == 1 || str.ends(str.lower(fStr), ".exe") == 1 || str.ends(str.lower(fStr), ".dll") == 1) {
+      let info = ai.scan(rel)
+      if (info != null && info.ok == true) {
+        stats.scanned = stats.scanned + 1
+        if (info.nativeSha256 == true) { stats.nativeSha = 1 }
+        if (info.entropyBits > stats.maxEntropy) { stats.maxEntropy = info.entropyBits }
+
+        let risk = "CLEAN"
+        let reason = ""
+        if (info.isPeBinary == true || info.isElfBinary == true) {
+          risk = "ALERT"
+          reason = "Unexpected native binary inside polyon-c/os/"
+        } else if (info.entropyBits > 6.8) {
+          risk = "WARN"
+          reason = "High Shannon entropy (" + to_str(math.round(info.entropyBits * 100) / 100) + " bits/B)"
+        } else if (info.hasShellMarker == true && rel != "system/ai_guardian.poly") {
+          risk = "WARN"
+          reason = "Shell execution marker detected"
+        }
+
+        if (risk == "ALERT") { stats.alerts = stats.alerts + 1 }
+        if (risk == "WARN")  { stats.warnings = stats.warnings + 1 }
+        if (risk != "CLEAN") {
+          push(outFindings, {
+            path: rel,
+            risk: risk,
+            reason: reason,
+            entropy: math.round(info.entropyBits * 100) / 100,
+            sha256: to_str(info.sha256)
+          })
+        }
+      }
+    }
+  }
+  return 1
+}
+
+fn runFullScan(silent) {
+  let findings = []
+  let stats = { scanned: 0, alerts: 0, warnings: 0, maxEntropy: 0.0, nativeSha: 0 }
+
+  // Scan boot.poly directly
+  let bootInfo = ai.scan("boot.poly")
+  if (bootInfo != null && bootInfo.ok == true) {
+    stats.scanned = stats.scanned + 1
+    if (bootInfo.nativeSha256 == true) { stats.nativeSha = 1 }
+    if (bootInfo.entropyBits > stats.maxEntropy) { stats.maxEntropy = bootInfo.entropyBits }
+  }
+
+  scanDirectoryFiles("system", findings, stats)
+  scanDirectoryFiles("system_apps", findings, stats)
+  scanDirectoryFiles("modules", findings, stats)
+  scanDirectoryFiles("modules/agents", findings, stats)
+
+  let t = sys.time()
+  lastReport = {
+    time: to_str(t.localTime),
+    scanned: stats.scanned,
+    alerts: stats.alerts,
+    warnings: stats.warnings,
+    maxEntropy: math.round(stats.maxEntropy * 100) / 100,
+    nativeSha: stats.nativeSha,
+    findings: findings
+  }
+
+  bus.emit("guardian.scan.complete", {
+    scanned: stats.scanned,
+    alerts: stats.alerts,
+    warnings: stats.warnings
+  })
+
+  if (stats.alerts > 0) {
+    bus.emit("guardian.alert", { alerts: stats.alerts, first: findings[0].path })
+    st.pushNote("AI Guardian ALERT", to_str(stats.alerts) + " high-risk file(s) flagged in polyon-c/os/!")
+  } else if (silent != 1) {
+    st.pushNote("AI Guardian", "Verified " + to_str(stats.scanned) + " OS files locally (0 alerts, " + to_str(stats.warnings) + " advisory).")
+  }
+  st.requestRender()
+  return lastReport
+}
+
+fn getLastReport() {
+  return lastReport
+}

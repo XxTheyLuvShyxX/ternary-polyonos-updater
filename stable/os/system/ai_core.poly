@@ -1,0 +1,149 @@
+//@POLYON_APP
+//@NAME: POLYON Native AI Core (My AI)
+//@AUTHOR: POLYON Core
+//@DESC: Resident zero-HTTP TritEngine AI manager (Qwen3.8-27B resident + Qwen4-35B-A3B on-demand agent swarm)
+//@HIDDEN: 1
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+
+let lastBench = null
+let lastAgentReply = null
+let agentCatalog = []
+
+fn getStatus() {
+  try {
+    return ai.status()
+  } catch (e) {
+    return {
+      ok: false,
+      dllLoaded: false,
+      backend: "BRIDGE_UNAVAILABLE",
+      zeroHttp: true,
+      cpuCores: 0,
+      loadedCount: 0,
+      slots: [],
+      initError: to_str(e)
+    }
+  }
+}
+
+fn getModels() {
+  try {
+    return ai.models()
+  } catch (e) {
+    return []
+  }
+}
+
+fn loadModelSlot(path, slotName) {
+  let slot = to_str(slotName)
+  if (len(slot) == 0) { slot = "resident" }
+  let res = ai.load(to_str(path), slot, 1)
+  if (res != null && res.ok == true) {
+    bus.emit("ai.model.loaded", { slot: slot, model: to_str(res.modelName), loadMs: res.loadMs })
+    st.pushNote("My AI (TritEngine)", "Loaded " + to_str(res.modelName) + " into [" + slot + "] in " + to_str(math.round(res.loadMs)) + " ms (SHA-256 verified).")
+  } else {
+    let err = st.pick(res != null && res.error != null, to_str(res.error), "Unknown load error")
+    st.pushNote("My AI (TritEngine)", "Load failed: " + err)
+  }
+  st.requestRender()
+  return res
+}
+
+fn unloadModelSlot(slotName) {
+  let slot = to_str(slotName)
+  if (len(slot) == 0) { slot = "resident" }
+  let res = ai.unload(slot)
+  bus.emit("ai.model.unloaded", { slot: slot })
+  st.pushNote("My AI (TritEngine)", "Unloaded model slot [" + slot + "].")
+  st.requestRender()
+  return res
+}
+
+fn runNativeBench(dim, threads) {
+  let res = ai.bench(dim, threads)
+  if (res != null && res.ok == true) {
+    lastBench = res
+    let t1 = math.round(res.trit5_1t_ms * 100) / 100
+    let tm = math.round(res.trit5_mt_ms * 100) / 100
+    let fw = math.round(res.fwht256_us * 10) / 10
+    let sw = math.round(res.swiglu_us * 10) / 10
+    bus.emit("ai.bench.done", { dim: res.dim, trit5_mt_ms: tm, fwht256_us: fw, swiglu_us: sw })
+    st.pushNote("TritEngine Native Bench", to_str(math.round(res.dim)) + "x" + to_str(math.round(res.dim)) + " TRIT5: " + to_str(t1) + " ms (1T) / " + to_str(tm) + " ms (MT) | FWHT: " + to_str(fw) + " us | SwiGLU: " + to_str(sw) + " us")
+  } else {
+    let err = st.pick(res != null && res.error != null, to_str(res.error), "Native DLL not loaded")
+    st.pushNote("TritEngine Native Bench", "Benchmark unavailable: " + err)
+  }
+  st.requestRender()
+  return res
+}
+
+fn getLastBench() {
+  return lastBench
+}
+
+fn discoverAgents() {
+  sys.fs.mkdir("modules/agents")
+  let listing = sys.fs.list("modules/agents")
+  let found = []
+  if (listing != null && listing.files != null) {
+    for fname in listing.files {
+      let fStr = to_str(fname)
+      if (str.ends(str.lower(fStr), ".poly") == 1) {
+        let rel = "modules/agents/" + fStr
+        let src = sys.fs.read(rel)
+        let aid = str.replace(fStr, ".poly", "")
+        let name = aid
+        let role = "On-Demand Agent"
+        let model = "Qwen4-35B-A3B"
+        if (src != null) {
+          let lines = str.split(to_str(src), "\n")
+          let i = 0
+          while (i < len(lines) && i < 16) {
+            let ln = str.trim(to_str(lines[i]))
+            if (str.starts(ln, "//@NAME:") == 1)  { name = str.trim(str.replace(ln, "//@NAME:", "")) }
+            if (str.starts(ln, "//@DESC:") == 1)  { role = str.trim(str.replace(ln, "//@DESC:", "")) }
+            if (str.starts(ln, "//@MODEL:") == 1) { model = str.trim(str.replace(ln, "//@MODEL:", "")) }
+            i = i + 1
+          }
+        }
+        push(found, { id: aid, path: rel, name: name, role: role, model: model })
+      }
+    }
+  }
+  agentCatalog = found
+  return found
+}
+
+fn invokeAgent(agentId, taskText) {
+  let rel = "modules/agents/" + to_str(agentId) + ".poly"
+  let src = sys.fs.read(rel)
+  if (src == null || len(str.trim(src)) == 0) {
+    st.pushNote("POLYON Agent Swarm", "Agent not found: " + rel)
+    return null
+  }
+  try {
+    bus.emit("ai.agent.invoked", { agent: to_str(agentId), task: to_str(taskText) })
+    sys.exec(rel, null, { bus: bus, state: st.osState, agentTask: to_str(taskText), aiCore: { getStatus: getStatus, getModels: getModels } })
+    st.requestRender()
+    return 1
+  } catch (e) {
+    st.pushNote("POLYON Agent Swarm", "Agent error (" + to_str(agentId) + "): " + to_str(e))
+    return 0
+  }
+}
+
+fn getLastAgentReply() {
+  return lastAgentReply
+}
+
+bus.on("ai.agent.reply", "ai_core", fn(ev) {
+  if (ev != null && ev.data != null) {
+    lastAgentReply = ev.data
+    let aName = st.pick(ev.data.agent != null, to_str(ev.data.agent), "Agent")
+    let summary = st.pick(ev.data.summary != null, to_str(ev.data.summary), "Task complete.")
+    st.pushNote("POLYON Agent [" + aName + "]", summary)
+    st.requestRender()
+  }
+})

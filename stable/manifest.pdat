@@ -1,11 +1,11 @@
 {
-  "version": "31.13",
+  "version": "32.0.0",
   "channel": "stable",
-  "date": "2026-12-24",
-  "title": "POLYON v31.13",
-  "notes": "Real native Wi-Fi scan/connect, WWAN/camera hardware detection, Lock Screen Offline Recovery Key reset, and Multi-User/Guest accounts",
+  "date": "2026-12-25",
+  "title": "POLYON v32.0.0",
+  "notes": "POLYON Native AI Suite: My AI (TritEngine v4 zero-HTTP console + live AVX2 benchmark), AI Guardian local SHA-256/entropy shield, and Qwen4-35B-A3B Coding & Research drop-in agents.",
   "sigAlgo": "Ed25519",
-  "signature": "IBUJmOhX+o6aMeUrGKhKKiRs397mT1ABdiCCVRqPu3h4xDUGwGblJv917x47T7UsaF9O7IDF7giq4T+/2zbZAg==",
+  "signature": "UrjoF1GUGJuwsu+o2L9NdS1q1hA+ijbzVJoFQHTvFinKG/JxOVSWaOJDYf0Y/eZdMT+bdIB4NUdip7g42XGQAQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -14,16 +14,52 @@
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/boot.poly"
     },
     {
+      "path": "modules/ai_guardian_mod.poly",
+      "sha256": "89299d018f30f5a28a908ad0891d36a6c16657565a1f40d9ae5f774b4225a0fd",
+      "size": 2506,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/ai_guardian_mod.poly"
+    },
+    {
       "path": "modules/bus_pulse.poly",
       "sha256": "f212b15364260f8ac5f3b74340cd5741ce92a1fa124ffa153379cb8b9083d894",
       "size": 2720,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/bus_pulse.poly"
     },
     {
+      "path": "modules/my_ai.poly",
+      "sha256": "d0afae7872afd133a8cb49481a4a5402b3e3aa3457a72ad099602c12b8f93782",
+      "size": 4753,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/my_ai.poly"
+    },
+    {
       "path": "modules/oobe.poly",
       "sha256": "0b5df0f26195fa2084c95a461ba19568b400565242cea772934361c3de60a25d",
       "size": 37286,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/oobe.poly"
+    },
+    {
+      "path": "modules/agents/coder.poly",
+      "sha256": "15b69c1e2ec916070d5801789c502c6f0a2ca103d48a8ff00dd36275fdbe7d83",
+      "size": 959,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/agents/coder.poly"
+    },
+    {
+      "path": "modules/agents/researcher.poly",
+      "sha256": "ed7fcbf52c008872a4e0800baa9f0f296d5eb3d84d1a5aa55b679c043ebd92df",
+      "size": 609,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/agents/researcher.poly"
+    },
+    {
+      "path": "system/ai_core.poly",
+      "sha256": "5d2bf4d8cf77814a884405b0dc77d630705d23febaf81b750d4e92260a0de15c",
+      "size": 4865,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/ai_core.poly"
+    },
+    {
+      "path": "system/ai_guardian.poly",
+      "sha256": "095e243c48761f8facc06667c770f7540252200d5b45e0f49c6e2ea8773ed347",
+      "size": 3533,
+      "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/ai_guardian.poly"
     },
     {
       "path": "system/bus.poly",

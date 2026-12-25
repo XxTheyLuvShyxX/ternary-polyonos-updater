@@ -1,0 +1,29 @@
+//@POLYON_APP
+//@HIDDEN: 1
+//@NAME: Coding Agent (Qwen4-35B-A3B)
+//@MODEL: Qwen4-35B-A3B (MoE Agent Slot)
+//@DESC: On-demand .poly codebase inspector and native TritEngine coding assistant
+
+let status = ai.status()
+let sysList = sys.fs.list("system")
+let modList = sys.fs.list("modules")
+let sysN = 0
+let modN = 0
+if (sysList != null && sysList.files != null) { sysN = len(sysList.files) }
+if (modList != null && modList.files != null) { modN = len(modList.files) }
+
+let slotReady = 0
+if (status != null && status.slots != null) {
+  for s in status.slots {
+    if (to_str(s.slot) == "agent") { slotReady = 1 }
+  }
+}
+
+let modeStr = "STANDBY (load Qwen4-35B-A3B .tmod into [agent] slot for full generation)"
+if (slotReady == 1) { modeStr = "ACTIVE ON QWEN4-35B-A3B [agent]" }
+
+bus.emit("ai.agent.reply", {
+  agent: "Coder",
+  model: "Qwen4-35B-A3B",
+  summary: "Indexed " + to_str(sysN) + " system/*.poly + " + to_str(modN) + " modules/*.poly · " + modeStr
+})

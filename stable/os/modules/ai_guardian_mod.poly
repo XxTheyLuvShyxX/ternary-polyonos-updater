@@ -1,0 +1,59 @@
+//@POLYON_APP
+//@HIDDEN: 1
+//@MODULE: ai_guardian_mod
+//@NAME: AI Guardian
+//@VERSION: 1.0.0
+//@AUTHOR: POLYON Core
+//@DESC: Local zero-cloud antivirus & OS integrity shield using native TritEngine SHA-256 and Shannon entropy
+//@SLOTS: settings.category
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+import "system/ai_guardian.poly" as guardian
+import "system/ui_kit.poly" as kit
+import "system_apps/settings_kit.poly" as sk
+
+bus.registerSettingsCategory(
+  "ai_guardian_mod",
+  "ai_guardian_shield",
+  "AI Guardian",
+  "shield",
+  "antivirus security guardian sha256 entropy scan malware integrity shield",
+  fn(p, th, rg) {
+    let rep = guardian.getLastReport()
+    let hasAlerts = st.pick(rep != null && rep.alerts > 0, 1, 0)
+    let badge = st.pick(rep == null, "READY", st.pick(hasAlerts == 1, "ALERTS", "PROTECTED"))
+    let sub = st.pick(rep == null,
+      "Local zero-cloud integrity scanner — click below to verify all OS .poly modules.",
+      "Last scan " + to_str(rep.time) + " · " + to_str(rep.scanned) + " files · " + to_str(rep.alerts) + " alert(s) · Max entropy " + to_str(rep.maxEntropy) + " b/B"
+    )
+    sk.mkHeroCard(p, th, rg, "shield", "POLYON AI Guardian — Local Security Shield", sub, badge, st.pick(hasAlerts == 1, 0, 1))
+
+    let cAct = sk.mkGroupCard(p, th, rg)
+    let row = ui.box(cAct, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(row, "Run Full OS Integrity Scan", 1, fn() {
+      guardian.runFullScan(0)
+    })
+
+    if (rep != null) {
+      let cStats = sk.mkGroupCard(p, th, rg)
+      sk.mkSectionLbl(cStats, th, "Verification Summary (Zero Cloud / Local Silicon)")
+      sk.mkInfoRow(cStats, th, "Files Scanned", to_str(rep.scanned), 0)
+      sk.mkInfoRow(cStats, th, "SHA-256 Engine", st.pick(rep.nativeSha == 1, "Native C11 tmod_sha256 (polyon_tritmath.dll)", "JVM SHA-256 Fallback"), rep.nativeSha == 1)
+      sk.mkInfoRow(cStats, th, "Alerts / Advisories", to_str(rep.alerts) + " alert(s) · " + to_str(rep.warnings) + " advisory", hasAlerts == 1)
+
+      if (rep.findings != null && len(rep.findings) > 0) {
+        let cFind = sk.mkGroupCard(p, th, rg)
+        sk.mkSectionLbl(cFind, th, "Flagged Items")
+        for f in rep.findings {
+          sk.mkInfoRow(cFind, th, "[" + to_str(f.risk) + "] " + to_str(f.path), to_str(f.reason), f.risk == "ALERT")
+        }
+      }
+    }
+  }
+)
+
+// Auto-verify OS integrity silently whenever modules hot-reload
+bus.on("modules.loaded", "ai_guardian_mod", fn(ev) {
+  guardian.runFullScan(1)
+})

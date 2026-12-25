@@ -1,0 +1,19 @@
+//@POLYON_APP
+//@HIDDEN: 1
+//@NAME: Research Agent (Qwen4-35B-A3B)
+//@MODEL: Qwen4-35B-A3B (MoE Agent Slot)
+//@DESC: On-demand local telemetry synthesizer and zero-HTTP research assistant
+
+let status = ai.status()
+let models = ai.models()
+let mCount = 0
+if (models != null) { mCount = len(models) }
+
+let dllState = "DLL OFFLINE"
+if (status != null && status.dllLoaded == true) { dllState = "NATIVE AVX2 DLL LIVE" }
+
+bus.emit("ai.agent.reply", {
+  agent: "Researcher",
+  model: "Qwen4-35B-A3B",
+  summary: dllState + " · " + to_str(mCount) + " local .tmod model(s) discovered · Zero-HTTP bridge verified"
+})

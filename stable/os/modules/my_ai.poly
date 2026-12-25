@@ -1,0 +1,98 @@
+//@POLYON_APP
+//@HIDDEN: 1
+//@MODULE: my_ai
+//@NAME: My AI (TritEngine)
+//@VERSION: 1.0.0
+//@AUTHOR: POLYON Core
+//@DESC: Resident zero-HTTP TritEngine AI console, .tmod loader, live AVX2 roofline benchmark, and on-demand Agent Swarm
+//@SLOTS: settings.category
+
+import "system/state.poly" as st
+import "system/bus.poly" as bus
+import "system/ai_core.poly" as aiCore
+import "system/ui_kit.poly" as kit
+import "system_apps/settings_kit.poly" as sk
+
+bus.registerSettingsCategory(
+  "my_ai",
+  "my_ai_tritengine",
+  "My AI (TritEngine)",
+  "cpu",
+  "ai llm qwen tritengine tmod native zero http benchmark agents coder researcher",
+  fn(p, th, rg) {
+    let status = aiCore.getStatus()
+    let dllOk = st.pick(status.dllLoaded == true, 1, 0)
+    let badge = st.pick(dllOk == 1, "NATIVE DLL LIVE", "BUILD DLL")
+    let sub = "Backend: " + to_str(status.backend) + "  ·  Zero-HTTP Direct FFI  ·  " + to_str(math.round(status.cpuCores)) + " CPU Threads"
+    sk.mkHeroCard(p, th, rg, "cpu", "POLYON My AI — Native TritEngine v4", sub, badge, dllOk)
+
+    let cAct = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cAct, th, "Live Native Silicon Verification (polyon_tritmath.dll)")
+    let actRow = ui.box(cAct, { layout: "row", gap: 8, wrap: 1 })
+    kit.mkPill(actRow, "Run 5120x5120 TRIT5 + FWHT + SwiGLU Bench", 1, fn() {
+      aiCore.runNativeBench(5120, 2)
+    })
+    kit.mkPill(actRow, "Run 2048x2048 MoE Bench", 0, fn() {
+      aiCore.runNativeBench(2048, 2)
+    })
+    if (dllOk == 0) {
+      ui.text(cAct, "Expected DLL: " + to_str(status.expectedPath) + "  (Run D:\\polyon-desktop\\native\\build_windows.bat)", { size: 10, font: "mono", fg: th.muted })
+    } else {
+      sk.mkInfoRow(cAct, th, "Loaded Native Library", to_str(status.dllPath), 1)
+    }
+
+    let b = aiCore.getLastBench()
+    if (b != null && b.ok == true) {
+      sk.mkInfoRow(cAct, th, "TRIT5 MatVec (1T / MT)", to_str(math.round(b.trit5_1t_ms * 100) / 100) + " ms / " + to_str(math.round(b.trit5_mt_ms * 100) / 100) + " ms (" + to_str(math.round(b.dim)) + "x" + to_str(math.round(b.dim)) + ")", 1)
+      sk.mkInfoRow(cAct, th, "FWHT-256 / SwiGLU / RMSNorm", to_str(math.round(b.fwht256_us * 10) / 10) + " us  ·  " + to_str(math.round(b.swiglu_us * 10) / 10) + " us  ·  " + to_str(math.round(b.rmsnorm_us * 10) / 10) + " us", 0)
+    }
+
+    let cModels = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cModels, th, "Native .tmod Models (D:\\polyon-desktop\\models\\)")
+    let models = aiCore.getModels()
+    if (len(models) == 0) {
+      ui.text(cModels, "No .tmod models found yet. Convert Qwen3.8-27B or Qwen4-35B-A3B with TritForge into D:\\polyon-desktop\\models\\.", { size: 10.5, fg: th.muted })
+    } else {
+      for m in models {
+        let mPath = to_str(m.path)
+        let mSize = to_str(math.round(m.sizeGb * 100) / 100) + " GB"
+        sk.mkInfoRow(cModels, th, to_str(m.name), mSize + st.pick(m.loaded == true, " · LOADED", " · READY"), m.loaded == true)
+        let mRow = ui.box(cModels, { layout: "row", gap: 6, wrap: 1 })
+        kit.mkPill(mRow, "Load Resident (My AI)", 1, fn() { aiCore.loadModelSlot(mPath, "resident") })
+        kit.mkPill(mRow, "Load Agent (MoE)", 0, fn() { aiCore.loadModelSlot(mPath, "agent") })
+      }
+    }
+
+    if (status.slots != null && len(status.slots) > 0) {
+      let cSlots = sk.mkGroupCard(p, th, rg)
+      sk.mkSectionLbl(cSlots, th, "Active Mapped .tmod Slots")
+      for s in status.slots {
+        let sName = to_str(s.slot)
+        sk.mkInfoRow(cSlots, th, "[" + sName + "] " + to_str(s.modelName), to_str(math.round(s.numLayers)) + "L · H=" + to_str(math.round(s.hiddenDim)) + " · " + to_str(math.round(s.tensorCount)) + " tensors", 1)
+        let uRow = ui.box(cSlots, { layout: "row", gap: 6 })
+        kit.mkPill(uRow, "Unload [" + sName + "]", 0, fn() { aiCore.unloadModelSlot(sName) })
+      }
+    }
+
+    let cAgents = sk.mkGroupCard(p, th, rg)
+    sk.mkSectionLbl(cAgents, th, "On-Demand Agent Swarm (modules/agents/*.poly — Qwen4-35B-A3B)")
+    let agents = aiCore.discoverAgents()
+    if (len(agents) == 0) {
+      ui.text(cAgents, "No drop-in agents found in polyon-c/os/modules/agents/.", { size: 10.5, fg: th.muted })
+    } else {
+      for ag in agents {
+        let aid = to_str(ag.id)
+        sk.mkInfoRow(cAgents, th, to_str(ag.name), to_str(ag.model) + " · " + to_str(ag.role), 0)
+        let agRow = ui.box(cAgents, { layout: "row", gap: 6 })
+        kit.mkPill(agRow, "Launch " + to_str(ag.name), 1, fn() {
+          aiCore.invokeAgent(aid, "Run live local diagnostic brief")
+        })
+      }
+    }
+
+    let reply = aiCore.getLastAgentReply()
+    if (reply != null) {
+      sk.mkInfoRow(cAgents, th, "Latest Agent Output (" + to_str(reply.agent) + ")", to_str(reply.summary), 1)
+    }
+  }
+)
