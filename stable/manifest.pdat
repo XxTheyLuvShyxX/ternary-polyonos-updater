@@ -3,9 +3,9 @@
   "channel": "stable",
   "date": "2026-12-25",
   "title": "POLYON v32.0.2",
-  "notes": "Fix My AI status badge & CPU thread readout (avoid return inside try/catch in system/ai_core.poly).",
+  "notes": "POLYON OS v32.0.2 update",
   "sigAlgo": "Ed25519",
-  "signature": "uPrbRj/HpyaIyLxoydg3DmdTm/vbzSS18mmKsVdmIzu8U1fB1Q0Lp+A3TofIEfX5rrkXVeOLIqqPwGvrOibECQ==",
+  "signature": "xtXy1GMcR6IPhVGCL+0/NgV9S0HSQ/OxAfWYhCJ5p/XDJqj8oD7NU+SV8/kKcp9Tk0jlDi2YWoByKuk+rq0ECw==",
   "files": [
     {
       "path": "boot.poly",
@@ -93,14 +93,14 @@
     },
     {
       "path": "system/shell_top.poly",
-      "sha256": "5fd9310e4668d11b27b83331b653467f222ce529ee14485b10b91afccee7a129",
-      "size": 26240,
+      "sha256": "f3eae590b9a650c272b78e1e01a83be8b0a1bfa83279933d658d543f4dc8147b",
+      "size": 26508,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_top.poly"
     },
     {
       "path": "system/state.poly",
-      "sha256": "94a3e015ce27ff437affa6ce9be3d105eecaa8eeb1b754fdc378cf53ff9c62a4",
-      "size": 54133,
+      "sha256": "7e92cf43bf86fa1778f5b432fa52d5ed646c394991e08804f5a884cfeca1e135",
+      "size": 55678,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/state.poly"
     },
     {
