@@ -1,11 +1,11 @@
 {
-  "version": "31.9",
+  "version": "31.10",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.9",
-  "notes": "Modern adaptive Settings desktop live widget with clickable header, quick-jump bento cards, and live theme swatch bar",
+  "title": "POLYON v31.10",
+  "notes": "POLYON OS v31.10 update",
   "sigAlgo": "Ed25519",
-  "signature": "p6M7wSpCRdF/K/F4v+ZecoM/yD4Mq7uaeNULGWvF3RrnNXzylSjI/92f3y/hg+S56RclWsAFmWtBuo8xci76Dg==",
+  "signature": "oH4bp/SNqnDpVsyDnRyqsa79g4DuvRPvKO2Matrr1df/E6HLQkIH9IMfbXrH8vM0fPCQI1WT/gr79DKkM6A0AA==",
   "files": [
     {
       "path": "boot.poly",
