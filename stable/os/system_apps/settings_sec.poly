@@ -442,7 +442,9 @@ fn renderCatUpdate(p, th, rg) {
       kit.mkPill(uRow, "Rollback to v" + to_str(st.osState.rollbackVersion), 0, fn() { upd.rollbackLastUpdate() })
     }
 
-    sk.mkInfoRow(c, th, "POLYON v30.4 Live Delta Feed", "ACTIVE · ED25519 GITHUB VERIFIED", 1)
+    if (st.osState.updateRestartRequired == 1) {
+      sk.mkInfoRow(c, th, "Core System Updated", "RESTART POLYON TO FINISH APPLYING", 1)
+    }
     if (len(to_str(st.osState.updateStatusMsg)) > 0) {
       ui.text(c, to_str(st.osState.updateStatusMsg), { size: 10.5, font: "mono", fg: th.accent2 })
     }
@@ -575,8 +577,9 @@ fn renderCatControlPanel(p, th, rg) {
 
 fn renderCatAbout(p, th, rg, hwLive) {
   let gpuI = sys.gpu.info()
+  let verStr = "v" + to_str(st.osState.osVersion)
   sk.mkHeroCard(p, th, rg, "monitor", "About POLYON",
-    "POLYON OS v29.0  ·  Balanced Ternary T18 (-1, 0, +1)  ·  Digilent Nexys Video Target", "v29.0", 1)
+    "POLYON OS " + verStr + "  ·  Balanced Ternary T18 (-1, 0, +1)  ·  Digilent Nexys Video Target", verStr, 1)
   let c = sk.mkGroupCard(p, th, rg)
   sk.mkInfoRow(c, th, "Device / Account", st.osState.accountName, 0)
   sk.mkInfoRow(c, th, "Architecture", "18-Trit Balanced Ternary (Dual-Rail S/M)", 1)
@@ -585,8 +588,17 @@ fn renderCatAbout(p, th, rg, hwLive) {
   sk.mkInfoRow(c, th, "Active Silicon Target", gpuI.board, 1)
   sk.mkInfoRow(c, th, "JVM Heap Usage", to_str(math.round(hwLive.jvmUsedMb)) + " / " + to_str(math.round(hwLive.jvmMaxMb)) + " MB", 0)
   kit.mkPill(c, "Copy Specs to Clipboard", 1, fn() {
-    let specTxt = "POLYON OS v29.0 | T18 Balanced Ternary | Target: " + to_str(gpuI.board) + " | Host GPU: " + to_str(hwLive.gpuName)
+    let specTxt = "POLYON OS " + verStr + " | T18 Balanced Ternary | Target: " + to_str(gpuI.board) + " | Host GPU: " + to_str(hwLive.gpuName)
     st.pushClipboard("text", "POLYON Specs", specTxt)
     st.pushNote("Copied", "System specifications copied to clipboard.")
+  })
+
+  let cDev = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cDev, th, "Developer Options")
+  sk.mkToggleRow(cDev, th, "Developer Mode", "Reveal advanced tools (Modules & Event Bus monitor) in Settings", st.osState.devMode, fn(v) {
+    st.osState.devMode = v
+    st.saveOsState()
+    st.pushNote("Developer Options", st.pick(v == 1, "Developer Mode enabled — Modules & Event Bus is now visible in Settings.", "Developer Mode turned off."))
+    st.requestRender()
   })
 }

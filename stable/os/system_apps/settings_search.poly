@@ -75,7 +75,8 @@ fn idxExtra() {
     { t: "Update Manifest Feed & Delta Test", p: "POLYON Update > Feed & Delta Test", c: "update", s: "feed", i: "bolt", cn: "POLYON Update", k: "manifest pdat feed url server sha256 delta test" },
     { t: "My AI Assistant & Context Settings", p: "My AI", c: "ai", s: "main", i: "ai", cn: "My AI", k: "ai assistant chat history context telemetry model" },
     { t: "Device Manager, NVRAM & Event Log", p: "Control Panel (Admin)", c: "control_panel", s: "dev", i: "core", cn: "Control Panel (Admin)", k: "control panel device manager nvram registry event log post" },
-    { t: "About POLYON & Hardware Specs", p: "About POLYON", c: "about", s: "main", i: "monitor", cn: "About POLYON", k: "about specs version ternary t18 hardware" }
+    { t: "About POLYON & Hardware Specs", p: "About POLYON", c: "about", s: "main", i: "monitor", cn: "About POLYON", k: "about specs version ternary t18 hardware" },
+    { t: "Developer Options", p: "About POLYON > Developer Options", c: "about", s: "main", i: "core", cn: "About POLYON", k: "developer options dev mode modules event bus debug" }
   ]
 }
 
@@ -84,6 +85,7 @@ fn getAllItems() {
   for a in idxCore() { push(out, a) }
   for b in idxExtra() { push(out, b) }
   for mc in bus.getSettingsCategories() {
+    if (mc.devOnly != 1 || st.osState.devMode == 1) {
     push(out, {
       t: to_str(mc.label),
       p: "Modules > " + to_str(mc.label),
@@ -93,6 +95,7 @@ fn getAllItems() {
       cn: "Modules",
       k: "module extension " + to_str(mc.keywords) + " " + to_str(mc.label)
     })
+    }
   }
   return out
 }

@@ -390,14 +390,18 @@ fn applyStagedUpdate() {
   }
   sys.fs.write("updates/rollback/meta.pdat", json.stringify(meta))
 
-  // 2. Swap verified staged files into live polyon-c/os/
+  // 2. Swap verified staged files into live polyon-c/os/ & detect if core kernel changed
   let appliedCount = 0
+  let needsRestart = 0
   for f in p.files {
     let fPath = to_str(f.path)
     let stagedData = sys.fs.read("updates/staging/" + fPath)
     if (stagedData != null) {
       sys.fs.write(fPath, stagedData)
       appliedCount = appliedCount + 1
+      if (fPath == "boot.poly" || str.starts(fPath, "system/") == 1) {
+        needsRestart = 1
+      }
     }
   }
 
@@ -412,10 +416,29 @@ fn applyStagedUpdate() {
   st.osState.updateScheduledHour = -1
   st.osState.rollbackAvailable = 1
   st.osState.rollbackVersion = meta.prevVersion
-  st.osState.updateStatusMsg = "Applied POLYON v" + newVer + " (" + to_str(appliedCount) + " module(s)). Rollback snapshot saved."
-  st.saveOsState()
-  bus.emit("update.applied", { version: newVer, appliedCount: appliedCount })
-  st.pushNote("POLYON Updated to v" + newVer, "Applied " + to_str(appliedCount) + " verified module(s). Previous v" + meta.prevVersion + " saved for 1-click rollback.")
+  if (needsRestart == 1) { st.osState.updateRestartRequired = 1 }
+
+  // 4. Automatically hot-reload drop-in modules & apps so new features appear instantly!
+  if (st.kernel.reloadModules != null) {
+    let rmFn = st.kernel.reloadModules
+    rmFn()
+  }
+  if (st.kernel.discoverApps != null) {
+    let daFn = st.kernel.discoverApps
+    daFn()
+  }
+
+  if (needsRestart == 1) {
+    st.osState.updateStatusMsg = "Applied POLYON v" + newVer + " (" + to_str(appliedCount) + " file(s)). Core system updated — restart POLYON when ready."
+    st.saveOsState()
+    bus.emit("update.applied", { version: newVer, appliedCount: appliedCount, needsRestart: 1 })
+    st.pushNote("POLYON Updated to v" + newVer, "Core system files updated — restart POLYON when ready to finish applying.")
+  } else {
+    st.osState.updateStatusMsg = "Applied POLYON v" + newVer + " (" + to_str(appliedCount) + " file(s)) — new features are live now (no restart needed)."
+    st.saveOsState()
+    bus.emit("update.applied", { version: newVer, appliedCount: appliedCount, needsRestart: 0 })
+    st.pushNote("POLYON Updated to v" + newVer, "New features are live right now — no restart needed.")
+  }
   st.requestRender()
   return 1
 }
@@ -447,6 +470,8 @@ fn rollbackLastUpdate() {
   sys.fs.delete("updates/rollback/meta.pdat")
   st.osState.rollbackAvailable = 0
   st.osState.rollbackVersion = ""
+  if (st.kernel.reloadModules != null) { let rmFn = st.kernel.reloadModules; rmFn() }
+  if (st.kernel.discoverApps != null) { let daFn = st.kernel.discoverApps; daFn() }
   st.saveOsState()
   st.pushNote("POLYON Rollback Complete", "Restored POLYON v" + prevVer + " cleanly.")
   st.requestRender()

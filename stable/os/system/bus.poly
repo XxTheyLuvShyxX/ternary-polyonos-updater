@@ -153,7 +153,7 @@ fn renderBootScreen(desktopRoot, th, sw, sh, rg) {
 }
 
 // Drop-in Settings Category registration (auto-mounts into Settings sidebar + Settings Search)
-fn registerSettingsCategory(modId, catId, label, icon, keywords, renderFn) {
+fn registerSettingsCategoryEx(modId, catId, label, icon, keywords, renderFn, devOnly) {
   let cid = to_str(catId)
   let mid = to_str(modId)
   let next = []
@@ -168,10 +168,19 @@ fn registerSettingsCategory(modId, catId, label, icon, keywords, renderFn) {
     label: to_str(label),
     icon: to_str(icon),
     keywords: to_str(keywords),
+    devOnly: devOnly,
     fnRef: renderFn
   })
   settingsCats = next
   return 1
+}
+
+fn registerSettingsCategory(modId, catId, label, icon, keywords, renderFn) {
+  return registerSettingsCategoryEx(modId, catId, label, icon, keywords, renderFn, 0)
+}
+
+fn registerDevSettingsCategory(modId, catId, label, icon, keywords, renderFn) {
+  return registerSettingsCategoryEx(modId, catId, label, icon, keywords, renderFn, 1)
 }
 
 fn getSettingsCategories() {

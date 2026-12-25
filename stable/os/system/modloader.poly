@@ -113,3 +113,6 @@ fn toggleModule(modId, enableVal) {
 fn getModules() {
   return loadedModules
 }
+
+// Expose hot-reload callback on shared kernel bus for updater.poly
+st.kernel.reloadModules = discoverAndLoad

@@ -121,7 +121,9 @@ fn renderSettingsSidebar(shell, th, rg, availH) {
       { id: "about",         grp: 5, label: "About POLYON",            icon: "monitor" }
     ]
     for mc in bus.getSettingsCategories() {
-      push(cats, { id: mc.id, grp: 6, label: mc.label, icon: mc.icon })
+      if (mc.devOnly != 1 || st.osState.devMode == 1) {
+        push(cats, { id: mc.id, grp: 6, label: mc.label, icon: mc.icon })
+      }
     }
 
     let lastGrp = 0

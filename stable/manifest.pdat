@@ -1,11 +1,11 @@
 {
-  "version": "31.0",
+  "version": "31.1",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.0",
-  "notes": "Added Drop-In Module Loader, Event Bus, and live Modules panel",
+  "title": "POLYON v31.1",
+  "notes": "Developer Mode gating for Modules/Bus + automatic post-update hot-reload",
   "sigAlgo": "Ed25519",
-  "signature": "+CDQztMCCYc5XmZykeefkMYGWuNCmvtNGfvL6oH7zVn5pOR0/3CPfIT/ddjjaOODC9J4/zDU7MkFm7cvdGbhCg==",
+  "signature": "nZzKwptuS8ai5h7b6xka6OCgaJXRmF4kSeAlslVq9S/PxcXomOe/xo6Kw9Uxe4iNKG3GgNwNsoaa/LaQ2MjnBQ==",
   "files": [
     {
       "path": "boot.poly",
@@ -15,20 +15,20 @@
     },
     {
       "path": "modules/bus_pulse.poly",
-      "sha256": "1288363cabd11a41d77561c7344abf089fe6268a7c61568c9ccd25fc3147795f",
-      "size": 2690,
+      "sha256": "f212b15364260f8ac5f3b74340cd5741ce92a1fa124ffa153379cb8b9083d894",
+      "size": 2720,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/bus_pulse.poly"
     },
     {
       "path": "system/bus.poly",
-      "sha256": "0a2faa54387e0b739f66ae2f1d6ae90e6ad5af68bcaa4952c2f49fa79452fa68",
-      "size": 4482,
+      "sha256": "e777c8ef203b7d3c8cbaece4bff586cd243995f8783f03eb84651789272ad4c7",
+      "size": 4850,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/bus.poly"
     },
     {
       "path": "system/modloader.poly",
-      "sha256": "0ea6c712a75c872fe99013c0da7af550e21a6c414a07700bca8260e92cf7deae",
-      "size": 3299,
+      "sha256": "145f396c062d0d8fb918f54a0d1960e5594c8192c194f2d5b3998deb9036bdb3",
+      "size": 3410,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/modloader.poly"
     },
     {
@@ -57,8 +57,8 @@
     },
     {
       "path": "system/state.poly",
-      "sha256": "4955e21b96fa1c604f67b46f38aa2a6fa2dcd7f6a06cc1c7070e5e3087213222",
-      "size": 53988,
+      "sha256": "94a3e015ce27ff437affa6ce9be3d105eecaa8eeb1b754fdc378cf53ff9c62a4",
+      "size": 54133,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/state.poly"
     },
     {
@@ -75,8 +75,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "b9e7daeb2bfe9ca069d5396b05cad81851cec622952b242b2ad44ffd88d1c720",
-      "size": 20469,
+      "sha256": "1a0f46bbf917f27cd82e8ade15e878bfbcf23d6a1b8484830991bf5a8b514f98",
+      "size": 21571,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {
@@ -105,8 +105,8 @@
     },
     {
       "path": "system_apps/settings.poly",
-      "sha256": "c6d73efb39b28a2d720c5bdc34ac1b76d35d1774e3c1ea6832d5402eaf781ae9",
-      "size": 12310,
+      "sha256": "0d0cd2ee6e05775c5c2b9fbd5e2f18c87ea42d5b0de91320fed376bf16acebaf",
+      "size": 12376,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings.poly"
     },
     {
@@ -123,14 +123,14 @@
     },
     {
       "path": "system_apps/settings_search.poly",
-      "sha256": "cba4a9e1232700305b2fbb4fe4aac13922bceb7529e16aeadcef0d51f7fb8383",
-      "size": 18894,
+      "sha256": "05343206b16e1c143208cab03d6a94e5f359554b1a95b62b67cf978628a0d7e8",
+      "size": 19136,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_search.poly"
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "f883e00deb1882c51760e33515c24527d5901873a18145dbb4e96d13eda6d355",
-      "size": 34092,
+      "sha256": "8c2626429da9da43b5cc057ac958593268a588161cb10b91724a11f3e2ca2265",
+      "size": 34674,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {
