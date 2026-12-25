@@ -1216,13 +1216,58 @@ fn sendAiMessage(rawMsg) {
   } else if (str.contains(ql, "help") == 1 || str.contains(ql, "what can you do") == 1) {
     reply = "Try: 'system status', 'pin taskbar', 'auto-hide taskbar', 'switch to tungsten gold', 'open polybench', 'open files', 'enable dnd', or 'take a snapshot'."
   } else {
+    // Route live chat directly to native zero-HTTP TritEngine resident model if loaded
+    let activeModel = ""
+    try {
+      let stAi = ai.status()
+      if (stAi != null && stAi.slots != null) {
+        for s in stAi.slots {
+          if (s.slot == "resident") {
+            activeModel = to_str(s.modelName)
+          }
+        }
+      }
+    } catch (e) {
+      activeModel = ""
+    }
+
+    if (len(activeModel) > 0) {
+      let bubble = { role: "ai", text: "Thinking natively on " + activeModel + " (zero-HTTP TritEngine)..." }
+      push(osState.aiChat, bubble)
+      saveAiHistory()
+      requestRender()
+
+      let promptQ = q
+      let modelTag = activeModel
+      sys.spawn(fn() {
+        let outText = ""
+        try {
+          let res = ai.generate("resident", promptQ, 96, 0.6)
+          if (res != null && res.ok) {
+            let tps = math.round(to_num(res.tokPerSec) * 10) / 10
+            let genTok = math.round(to_num(res.generatedTokens))
+            outText = to_str(res.text) + "\n\n[" + modelTag + " · " + to_str(genTok) + " tok · " + to_str(tps) + " tok/s · native zero-HTTP]"
+          } else {
+            let errMsg = pick(res != null && res.error != null, to_str(res.error), "Unknown native inference error")
+            outText = "TritEngine error: " + errMsg
+          }
+        } catch (err) {
+          outText = "Native AI error: " + to_str(err)
+        }
+        bubble.text = outText
+        saveAiHistory()
+        requestRender()
+      })
+      return
+    }
+
     let focusTxt = "Context private"
     if (osState.aiContextAware == 1) {
       let topId = kernel.getTopWindowId()
       let topW = kernel.findWindowById(topId)
       focusTxt = pick(topW != null, "Focused window: " + pick(topW != null, topW.title, ""), "Desktop focused")
     }
-    reply = "POLYON My AI (WS " + to_str(osState.activeWorkspace) + " | " + focusTxt + "): Received '" + q + "'. Try 'system status', 'switch to emerald', 'pin taskbar', 'open monitor', or 'take a snapshot'."
+    reply = "No resident .tmod model is loaded yet (WS " + to_str(osState.activeWorkspace) + " | " + focusTxt + "). Open Settings -> My AI to mount qwen3_0.6b.tmod, or try an OS command like 'system status', 'switch to emerald', or 'open polybench'."
   }
 
   push(osState.aiChat, { role: "ai", text: reply })

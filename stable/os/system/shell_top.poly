@@ -531,7 +531,18 @@ fn renderMyAiPanel(desktopRoot, th, sw, sh, rg) {
   let aiTitleGrp = ui.box(aiHdr, { layout: "row", align: "center", gap: 8 })
   ui.box(aiTitleGrp, { w: 11, h: 11, bg: th.accent, radius: 6, glow: th.glow })
   ui.text(aiTitleGrp, "My AI", { size: 15, weight: 700, fg: th.fg })
-  ui.text(aiTitleGrp, "WS" + to_str(st.osState.activeWorkspace) + " LIVE", { size: 9.5, font: "mono", fg: th.accent2 })
+  let aiBadge = "WS" + to_str(st.osState.activeWorkspace) + " LIVE"
+  try {
+    let aiSt = ai.status()
+    if (aiSt != null && aiSt.slots != null) {
+      for sl in aiSt.slots {
+        if (sl.slot == "resident") {
+          aiBadge = to_str(sl.modelName) + " · NATIVE"
+        }
+      }
+    }
+  } catch (e) {}
+  ui.text(aiTitleGrp, aiBadge, { size: 9.5, font: "mono", fg: th.accent2 })
   let aiHdrBtns = ui.box(aiHdr, { layout: "row", gap: 6 })
   kit.mkPill(aiHdrBtns, "New Chat", 0, fn() {
     st.osState.aiChat = [{ role: "ai", text: "Fresh chat ready. I can see your active workspace, open apps, and live hardware telemetry." }]
