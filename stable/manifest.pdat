@@ -1,11 +1,11 @@
 {
-  "version": "31.4",
+  "version": "31.6",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.4",
-  "notes": "Added A-to-Z First-Boot Setup Wizard (modules/oobe.poly) with eSIM, Offline Recovery Key, opt-in AI Vision Unlock, and Local/API My AI setup",
+  "title": "POLYON v31.6",
+  "notes": "Automatic deleted-file sync in POLYON Updater with rollback backup (never touches apps/ or data/)",
   "sigAlgo": "Ed25519",
-  "signature": "CoCk+tP7dJzEdte+4kJQ9ln8HQBLkd3NlBSn5n2EijL3u5glfTUBz7OdlAGqqE3g9WlFNQJuTDDaqoXEcTAABA==",
+  "signature": "ABdZsgak1j4COL9AsX2Mkca/MCnc58WhlfvUAzl84HOk6+eyDI57i/fuMGCGYwjJ63oLX/jAdNrqDlnNXQ/zDg==",
   "files": [
     {
       "path": "boot.poly",
@@ -81,8 +81,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "4d5726156219e252df819546f343dbc0624a917dc58988f289f4436f59efc414",
-      "size": 21856,
+      "sha256": "c89484db41ee8d45231ce824e647683aa7a60425dddda68edc9dce3aae659b2a",
+      "size": 23752,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {

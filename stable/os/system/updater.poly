@@ -101,7 +101,19 @@ fn requestPermissionPrompt() {
 
 fn stagePendingUpdate() {
   let p = st.osState.updatePending
-  if (p == null || p.files == null || len(p.files) == 0) {
+  if (p == null) {
+    st.osState.updateStatusMsg = "Nothing to stage."
+    st.requestRender()
+    return 0
+  }
+  if ((p.files == null || len(p.files) == 0) && p.removed != null && len(p.removed) > 0) {
+    p.staged = 1
+    st.osState.updateStatusMsg = "Ready to physically delete " + to_str(len(p.removed)) + " removed OS module(s)."
+    st.saveOsState()
+    st.requestRender()
+    return 1
+  }
+  if (p.files == null || len(p.files) == 0) {
     st.osState.updateStatusMsg = "Nothing to stage."
     st.requestRender()
     return 0
@@ -228,6 +240,31 @@ fn verifyManifestSignature(mf) {
   return -1
 }
 
+fn findRemovedOsFiles(mfFiles) {
+  let keep = {}
+  for f in mfFiles {
+    keep[to_str(f.path)] = 1
+  }
+  let removed = []
+  let dirs = ["system", "system_apps", "modules"]
+  for d in dirs {
+    if (sys.fs.exists(d) == 1) {
+      let res = sys.fs.list(d)
+      if (res != null && res.entries != null) {
+        for e in res.entries {
+          if (e.type == "file" && str.ends(e.name, ".poly") == 1) {
+            let rel = d + "/" + to_str(e.name)
+            if (keep[rel] != 1) {
+              push(removed, rel)
+            }
+          }
+        }
+      }
+    }
+  }
+  return removed
+}
+
 fn checkForUpdates(isManual) {
   let t = sys.time()
   if (isManual != 1 && st.osState.pauseUpdates != "active") {
@@ -315,7 +352,9 @@ fn checkForUpdates(isManual) {
     }
   }
 
-  if (len(changed) == 0) {
+  let removed = findRemovedOsFiles(mf.files)
+
+  if (len(changed) == 0 && len(removed) == 0) {
     st.osState.updateAvailable = 0
     st.osState.updatePending = null
     st.osState.updateStatusMsg = "All modules match latest manifest (v" + to_str(st.osState.osVersion) + ")."
@@ -336,13 +375,16 @@ fn checkForUpdates(isManual) {
     title: newTitle,
     notes: newNotes,
     changedCount: len(changed),
+    removedCount: len(removed),
     totalBytes: totalBytes,
     files: changed,
+    removed: removed,
     staged: 0,
     sigStatus: st.osState.updateSigStatus,
     source: sourceLabel
   }
-  st.osState.updateStatusMsg = "POLYON v" + newVer + " found (" + to_str(len(changed)) + " changed module(s))."
+  let remTxt = st.pick(len(removed) > 0, ", " + to_str(len(removed)) + " removed", "")
+  st.osState.updateStatusMsg = "POLYON v" + newVer + " found (" + to_str(len(changed)) + " changed" + remTxt + ")."
   bus.emit("update.available", { version: newVer, changedCount: len(changed) })
   st.saveOsState()
 
@@ -358,7 +400,8 @@ fn checkForUpdates(isManual) {
 
 fn applyStagedUpdate() {
   let p = st.osState.updatePending
-  if (p == null || p.files == null || len(p.files) == 0) {
+  let hasChanges = (p != null && ((p.files != null && len(p.files) > 0) || (p.removed != null && len(p.removed) > 0)))
+  if (hasChanges != 1) {
     st.pushNote("POLYON Update", "No pending update to apply.")
     return 0
   }
@@ -402,6 +445,25 @@ fn applyStagedUpdate() {
       if (fPath == "boot.poly" || str.starts(fPath, "system/") == 1) {
         needsRestart = 1
       }
+    }
+  }
+
+  // 2b. Physically delete obsolete OS files removed from the signed manifest (backed up for 1-click rollback; never touches apps/ or data/)
+  let deletedCount = 0
+  if (p.removed != null) {
+    for rPath in p.removed {
+      let rp = to_str(rPath)
+      let prevR = sys.fs.read(rp)
+      if (prevR != null) {
+        sys.fs.write("updates/rollback/" + rp, prevR)
+        push(backedUp, { path: rp, existed: 1 })
+      }
+      sys.fs.delete(rp)
+      deletedCount = deletedCount + 1
+    }
+    if (deletedCount > 0) {
+      meta.files = backedUp
+      sys.fs.write("updates/rollback/meta.pdat", json.stringify(meta))
     }
   }
 
