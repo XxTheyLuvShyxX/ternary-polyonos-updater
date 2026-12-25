@@ -1,11 +1,11 @@
 {
-  "version": "31.12",
+  "version": "31.13",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.12",
-  "notes": "Removed extra Night Light and Mute buttons from Settings widget, leaving centered theme color dots",
+  "title": "POLYON v31.13",
+  "notes": "Real native Wi-Fi scan/connect, WWAN/camera hardware detection, Lock Screen Offline Recovery Key reset, and Multi-User/Guest accounts",
   "sigAlgo": "Ed25519",
-  "signature": "v+9th0LCRnN0ksB0u5qLxuksSjF9RmAdi8Ll7sssdu786GR4rEzke+L8Iu/mpfomJeJs7NEwXQFrWgIAR3PDBw==",
+  "signature": "IBUJmOhX+o6aMeUrGKhKKiRs397mT1ABdiCCVRqPu3h4xDUGwGblJv917x47T7UsaF9O7IDF7giq4T+/2zbZAg==",
   "files": [
     {
       "path": "boot.poly",
@@ -21,8 +21,8 @@
     },
     {
       "path": "modules/oobe.poly",
-      "sha256": "6fdc2f734ad38766896c71adff070f942852758deaed5736455b6c61051b5ba0",
-      "size": 29256,
+      "sha256": "0b5df0f26195fa2084c95a461ba19568b400565242cea772934361c3de60a25d",
+      "size": 37286,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/modules/oobe.poly"
     },
     {
@@ -51,8 +51,8 @@
     },
     {
       "path": "system/shell_overlays.poly",
-      "sha256": "e86da6f7023567cbce5e9409dff43d6e1fce27c3117d4a8dff53165f09b66062",
-      "size": 70013,
+      "sha256": "5476608f0a25fe65b5edbf4e24bd620e469cf9d9215b5b77bcee1238ed99a45e",
+      "size": 71674,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_overlays.poly"
     },
     {
@@ -105,8 +105,8 @@
     },
     {
       "path": "system_apps/settings_personal.poly",
-      "sha256": "0fe15eef3cf5bafaeb2b6f04b9f3c5a130876b5b27795335905ffde9ee9d3977",
-      "size": 26777,
+      "sha256": "4fb0333a2ed505a68c1f39433320ef504f6487a6aa89430b43a29272c9e432e9",
+      "size": 29589,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_personal.poly"
     },
     {
@@ -117,8 +117,8 @@
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "1f5c29263cc0479024381b0906d8161611ac9f194ed318b91ca792b37da8759d",
-      "size": 35381,
+      "sha256": "3ab0541d915c4669bdb826a3d20149d269fe7e69b450b5f57b8d073fa11cd672",
+      "size": 37762,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {

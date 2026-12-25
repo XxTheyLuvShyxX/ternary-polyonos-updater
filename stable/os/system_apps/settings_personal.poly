@@ -267,6 +267,8 @@ fn renderCatDevices(p, th, rg) {
 // ============================================================================
 // 3. NETWORK & INTERNET (3 Sub-Tabs)
 // ============================================================================
+let netUi = { scanned: 0, nets: null, selSsid: "", pass: "", status: "", cellInfo: "" }
+
 fn renderCatConnections(p, th, rg) {
   let netState = st.pick(st.osState.airplaneMode == 1, "AIRPLANE", st.pick(st.osState.wifi == 1 || st.osState.ethernet == 1, "CONNECTED", "OFFLINE"))
   sk.mkHeroCard(p, th, rg, "wifi", "Network & internet",
@@ -294,6 +296,61 @@ fn renderCatConnections(p, th, rg) {
     sk.mkToggleRow(c1, th, "Auto-Connect to Known Networks", "Reconnect automatically when in range", st.osState.wifiAutoConnect, fn(v) {
       st.osState.wifiAutoConnect = v; st.saveOsState(); st.requestRender()
     })
+
+    // Live OS Wi-Fi Scanner & Hardware Cellular Status
+    let cScan = sk.mkGroupCard(p, th, rg)
+    let shdr = ui.box(cScan, { layout: "grid", cols: "1fr 140px", gap: 8, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+    sk.mkSectionLbl(shdr, th, "Live Wi-Fi Networks")
+    kit.mkPill(shdr, "Scan Wi-Fi", 1, fn() {
+      try {
+        let r = hw.wifi_scan()
+        if (r != null && r.ok == 1) {
+          netUi.scanned = 1
+          netUi.nets = r.networks
+          let cs = to_str(r.connectedSsid)
+          netUi.status = st.pick(len(cs) > 0, "Connected: " + cs + "  ·  " + to_str(len(r.networks)) + " found", to_str(len(r.networks)) + " network(s) found")
+        }
+      } catch (e) { netUi.status = "Recompile PolyT18.kt for live Wi-Fi adapter scan." }
+      try {
+        let cl = hw.cellular()
+        if (cl != null && cl.ok == 1) { netUi.cellInfo = to_str(cl.status) }
+      } catch (e) {}
+      st.requestRender()
+    })
+    if (len(netUi.status) > 0) { ui.text(cScan, netUi.status, { size: 10.2, font: "mono", fg: th.accent2 }) }
+    if (netUi.nets != null) {
+      for wn in netUi.nets {
+        let wSsid = to_str(wn.ssid)
+        let wSec = to_str(wn.sec)
+        let sel = (netUi.selSsid == wSsid)
+        let row = ui.box(cScan, {
+          layout: "grid", cols: "1fr 100px 58px", gap: 8, pad: "8 10", radius: 12, w: "100%",
+          bg: st.pick(sel, th.accentSoft, "rgba(255,255,255,0.03)"),
+          border: st.pick(sel, th.accentBorder, th.border)
+        })
+        ui.text(row, wSsid, { size: 11, weight: 700, fg: th.fg, nowrap: 1 })
+        ui.text(row, to_str(wn.band) + " · " + wSec, { size: 9.5, font: "mono", fg: th.muted, nowrap: 1 })
+        ui.text(row, to_str(wn.bars), { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
+        ui.on(row, "click", fn() { netUi.selSsid = wSsid; netUi.pass = ""; st.requestRender() })
+      }
+      if (len(netUi.selSsid) > 0) {
+        let pInp = ui.input(cScan, {
+          w: "100%", h: 36, value: netUi.pass, placeholder: "Passphrase for " + netUi.selSsid + "...",
+          focusKey: "settings_wifi_pass", bg: "rgba(0,0,0,0.42)", fg: th.fg, border: th.border, radius: 10, noHoverBorder: 1
+        })
+        ui.on(pInp, "change", fn(v) { netUi.pass = to_str(v) })
+        kit.mkPill(cScan, "Connect to " + netUi.selSsid, 1, fn() {
+          try {
+            let cr = hw.wifi_connect(netUi.selSsid, netUi.pass)
+            netUi.status = st.pick(cr != null, to_str(cr.message), "Connect failed")
+          } catch (e) { netUi.status = "Wi-Fi connect unavailable" }
+          st.requestRender()
+        })
+      }
+    }
+    if (len(netUi.cellInfo) > 0) {
+      sk.mkInfoRow(cScan, th, "Cellular / eSIM Modem", netUi.cellInfo, 0)
+    }
     sk.mkToggleRow(c1, th, "Mobile Hotspot", "Share this workstation's connection with nearby devices", st.osState.hotspotEnabled, fn(v) {
       st.osState.hotspotEnabled = v; st.saveOsState(); st.requestRender()
     })

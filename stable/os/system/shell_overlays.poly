@@ -1224,11 +1224,41 @@ fn renderLockSecurityChallenge(lkMid, th, rg) {
   if (len(st.osState.lockError) > 0) {
     ui.text(chCard, st.osState.lockError, { size: 10.5, weight: 700, fg: "#FF6B6B" })
   }
-  kit.mkPill(chCard, "Back", 0, fn() {
+  if (lockRecUi.open == 1) {
+    ui.text(chCard, "OFFLINE MASTER RECOVERY KEY", { size: 9.8, weight: 700, font: "mono", fg: th.accent2 })
+    let rInp = ui.input(chCard, {
+      w: "100%", h: 36, value: lockRecUi.entry, placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX",
+      focusKey: "lock_recovery_key", bg: "rgba(0,0,0,0.45)", fg: th.fg, border: th.accentBorder, radius: 10, noHoverBorder: 1
+    })
+    ui.on(rInp, "change", fn(val) { lockRecUi.entry = to_str(val) })
+    kit.mkPill(chCard, "Verify Recovery Key & Unlock", 1, fn() {
+      let savedKey = str.upper(str.trim(to_str(sys.nvram.get("oobe_recovery_key"))))
+      let typedKey = str.upper(str.trim(lockRecUi.entry))
+      if (len(savedKey) >= 20 && typedKey == savedKey) {
+        st.osState.locked = 0; st.osState.lockChallengeOpen = 0
+        st.osState.lockMode = "none"; st.osState.lockHash = ""; st.osState.lockSalt = ""
+        st.osState.lockError = ""; lockRecUi.open = 0; lockRecUi.entry = ""
+        st.saveOsState()
+        st.pushNote("Account Recovered", "Unlocked via Offline Master Recovery Key. Set a new lock in Settings.")
+      } else {
+        st.osState.lockError = "Invalid Offline Recovery Key"
+      }
+      st.requestRender()
+    })
+  }
+  let navRow = ui.box(chCard, { layout: "grid", cols: "1fr 1fr", gap: 8, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  kit.mkPill(navRow, st.pick(lockRecUi.open == 1, "Cancel Recovery", "Recovery Key"), 0, fn() {
+    lockRecUi.open = st.pick(lockRecUi.open == 1, 0, 1); lockRecUi.entry = ""; st.osState.lockError = ""
+    st.requestRender()
+  })
+  kit.mkPill(navRow, "Back", 0, fn() {
+    lockRecUi.open = 0; lockRecUi.entry = ""
     st.osState.lockChallengeOpen = 0; st.osState.lockPinEntry = ""; st.osState.lockPassEntry = ""; st.osState.lockError = ""
     st.requestRender()
   })
 }
+
+let lockRecUi = { open: 0, entry: "" }
 
 fn renderLockScreenOverlay(desktopRoot, th, sw, sh, rg, hasLiveWp) {
   if (st.osState.locked != 1) { return }

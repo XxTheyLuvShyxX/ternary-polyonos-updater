@@ -299,6 +299,59 @@ fn renderCatAccount(p, th, rg) {
   ], st.osState.accountIcon, fn(v) { st.osState.accountIcon = v; st.saveOsState(); st.requestRender() })
   sk.mkInfoRow(c, th, "NVRAM Backing File", "polyon-c\\data\\polyon-nvram.pdat", 0)
   sk.mkInfoRow(c, th, "Core Trust Certificate", "POLYON-T18-ROOT (Verified)", 1)
+
+  // Local Users & Guest Accounts (persisted to NVRAM os_users)
+  let cUsers = sk.mkGroupCard(p, th, rg)
+  sk.mkSectionLbl(cUsers, th, "Local Users & Guest Accounts")
+  let rawUsers = sys.nvram.get("os_users")
+  let uList = []
+  if (rawUsers != null && len(to_str(rawUsers)) > 2) {
+    try { uList = json.parse(to_str(rawUsers)) } catch (e) { uList = [] }
+  }
+  if (len(uList) == 0) {
+    uList = [{ name: st.osState.accountName, role: "Administrator", primary: 1 }]
+  }
+  for usr in uList {
+    let uName = to_str(usr.name)
+    let uRole = to_str(usr.role)
+    let isCur = (st.osState.accountName == uName)
+    let uRow = ui.box(cUsers, {
+      layout: "grid", cols: "1fr 110px 88px", gap: 8, pad: "8 10", radius: 12, w: "100%",
+      bg: st.pick(isCur, th.accentSoft, "rgba(255,255,255,0.03)"),
+      border: st.pick(isCur, th.accentBorder, th.border)
+    })
+    ui.text(uRow, uName, { size: 11.2, weight: 700, fg: th.fg, nowrap: 1 })
+    ui.text(uRow, uRole, { size: 9.6, font: "mono", fg: th.muted, nowrap: 1 })
+    if (isCur) {
+      ui.text(uRow, "ACTIVE", { size: 9.6, weight: 700, font: "mono", fg: "#3CE38E" })
+    } else {
+      kit.mkPill(uRow, "Switch", 1, fn() {
+        st.osState.accountName = uName; st.saveOsState()
+        st.pushNote("Account Switched", "Active profile: " + uName + " (" + uRole + ")")
+        st.requestRender()
+      })
+    }
+  }
+  let addInp = ui.input(cUsers, {
+    w: "100%", h: 36, value: to_str(sys.nvram.get("os_new_user_draft")), placeholder: "New user display name...",
+    focusKey: "settings_add_user", bg: "rgba(0,0,0,0.42)", fg: th.fg, border: th.border, radius: 10, noHoverBorder: 1
+  })
+  ui.on(addInp, "change", fn(v) { sys.nvram.set("os_new_user_draft", to_str(v)) })
+  let addBtns = ui.box(cUsers, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, w: "100%" })
+  kit.mkPill(addBtns, "Add Standard User", 1, fn() {
+    let nm = str.trim(to_str(sys.nvram.get("os_new_user_draft")))
+    if (len(nm) > 0) {
+      push(uList, { name: nm, role: "Standard User", primary: 0 })
+      sys.nvram.set("os_users", json.stringify(uList))
+      sys.nvram.set("os_new_user_draft", "")
+      st.requestRender()
+    }
+  })
+  kit.mkPill(addBtns, "Add Guest Account", 0, fn() {
+    push(uList, { name: "Guest", role: "Guest", primary: 0 })
+    sys.nvram.set("os_users", json.stringify(uList))
+    st.requestRender()
+  })
 }
 
 fn renderCatGaming(p, th, rg, hwLive) {

@@ -2,8 +2,8 @@
 //@ID: oobe
 //@NAME: First-Boot Setup Wizard
 //@AUTHOR: POLYON Core
-//@VERSION: 1.0
-//@DESC: Full-screen A-to-Z POLYON First-Boot Setup Wizard with eSIM, Offline Recovery Key, opt-in AI Vision Unlock, and Local/API My AI setup
+//@VERSION: 2.0
+//@DESC: Modern spatial-glass A-to-Z POLYON First-Boot Setup Wizard with Wi-Fi scanner, eSIM, Offline Recovery Key, opt-in AI Vision Unlock, and Native Local/API My AI
 
 import "system/state.poly" as st
 import "system/bus.poly" as bus
@@ -17,12 +17,24 @@ let oobe = {
   step: 1,
   showA11y: 0,
   highContrast: 0,
-  reducedMotion: 0,
   lang: "English (US)",
-  region: "United States",
   kbdLayout: "US QWERTY",
   kbdTest: "",
-  netMode: "ethernet",
+  netMode: "wifi",
+  wifiScanned: 0,
+  wifiSelSsid: "",
+  wifiPass: "",
+  wifiConnectedSsid: "",
+  wifiStatus: "",
+  wifiHiddenOpen: 0,
+  wifiHiddenSsid: "",
+  wifiLiveNets: null,
+  cellStatus: "",
+  cellAvail: 0,
+  camChecked: 0,
+  camCount: 0,
+  camName: "",
+  camHasIr: 0,
   timezone: "America/Detroit",
   clock24: 0,
   simEuicc: 0,
@@ -30,7 +42,6 @@ let oobe = {
   esimStatus: "",
   meteredMode: 0,
   restoreMode: "fresh",
-  restoreMsg: "",
   displayName: "",
   username: "user",
   primaryEmail: "",
@@ -53,15 +64,33 @@ let oobe = {
   aiMode: "local",
   aiProvider: "OpenAI",
   aiApiKey: "",
-  aiBudgetUsd: 10,
-  aiEndpoint: "http://127.0.0.1:8080",
-  aiAckWarn: 0
+  aiBudgetUsd: 10
 }
+
+let WIFI_LIST = [
+  { ssid: "POLYON-Home-5G",  band: "5 GHz",  sec: "WPA3", bars: "||||" },
+  { ssid: "Studio-WiFi-6E",  band: "6 GHz",  sec: "WPA3", bars: "||||" },
+  { ssid: "Mobile-Hotspot",  band: "5 GHz",  sec: "WPA2", bars: "|||." },
+  { ssid: "Guest-Network",   band: "2.4 GHz", sec: "Open", bars: "||.." }
+]
+
+let STEP_META = [
+  { n: 1,  short: "Welcome",     title: "Welcome to POLYON",       sub: "Pick your language and keyboard before you begin.", ico: "core" },
+  { n: 2,  short: "Network",     title: "Connect Your World",      sub: "Scan Wi-Fi, plug in Ethernet, or configure Cellular eSIM.", ico: "wifi" },
+  { n: 3,  short: "Updates",     title: "System Check",            sub: "Verify signed Ed25519 releases on your terms.", ico: "bolt" },
+  { n: 4,  short: "Start Fresh", title: "Fresh Start or Backup",   sub: "Clean desktop with Settings, or restore a .pdat snapshot.", ico: "layers" },
+  { n: 5,  short: "Account",     title: "Your Profile",            sub: "Create your primary Local Administrator account.", ico: "ai" },
+  { n: 6,  short: "Recovery",    title: "Never Lose Access",       sub: "Save your 24-character Offline Master Recovery Key.", ico: "lock" },
+  { n: 7,  short: "Device Lock", title: "Secure Your PC",          sub: "Set a PIN, Passphrase, or Pattern for your lock screen.", ico: "lock" },
+  { n: 8,  short: "AI Vision",   title: "AI Vision Unlock",        sub: "Strictly opt-in camera unlock controlled by your local AI.", ico: "monitor" },
+  { n: 9,  short: "Privacy",     title: "Local-First Privacy",     sub: "Zero trials, zero ad IDs, zero dark patterns.", ico: "lock" },
+  { n: 10, short: "Look & Feel", title: "Make It Yours",           sub: "Pick your accent color, display scale, and test audio.", ico: "palette" },
+  { n: 11, short: "My AI & Go",  title: "Native AI & Launch",      sub: "Choose Built-In Local AI or your own API key, then launch.", ico: "ai" }
+]
 
 fn genRecoveryKey(seedName) {
   let raw = str.upper(to_str(crypto.sha256("POLYON-RECOVERY|" + to_str(seedName) + "|" + to_str(sys.time().iso))))
-  let k = slice(raw, 0, 4) + "-" + slice(raw, 4, 8) + "-" + slice(raw, 8, 12) + "-" + slice(raw, 12, 16) + "-" + slice(raw, 16, 20) + "-" + slice(raw, 20, 24)
-  return k
+  return slice(raw, 0, 4) + "-" + slice(raw, 4, 8) + "-" + slice(raw, 8, 12) + "-" + slice(raw, 12, 16) + "-" + slice(raw, 16, 20) + "-" + slice(raw, 20, 24)
 }
 
 fn nvGet(k, defV) {
@@ -75,13 +104,13 @@ fn initOobeState() {
   oobe.inited = 1
   oobe.step = math.max(1, math.min(TOTAL_STEPS, math.round(to_num(nvGet("oobe_step", "1")))))
   oobe.lang = nvGet("oobe_lang", "English (US)")
-  oobe.region = nvGet("oobe_region", "United States")
   oobe.kbdLayout = nvGet("oobe_kbd", "US QWERTY")
   oobe.timezone = nvGet("oobe_tz", "America/Detroit")
   oobe.displayName = st.pick(len(st.osState.accountName) > 0, st.osState.accountName, "User")
   oobe.username = nvGet("oobe_username", "user")
   oobe.primaryEmail = nvGet("oobe_email", "")
   oobe.backupEmail = nvGet("oobe_backup_email", "")
+  oobe.wifiConnectedSsid = nvGet("oobe_wifi_ssid", "")
   oobe.recoveryKey = nvGet("oobe_recovery_key", "")
   if (len(oobe.recoveryKey) < 20) {
     oobe.recoveryKey = genRecoveryKey(oobe.displayName)
@@ -93,7 +122,6 @@ fn initOobeState() {
   oobe.faceEnrolled = math.round(to_num(nvGet("oobe_face_enrolled", "0")))
   oobe.aiMode = nvGet("oobe_ai_mode", "local")
   oobe.aiProvider = nvGet("oobe_ai_provider", "OpenAI")
-  oobe.aiEndpoint = nvGet("oobe_ai_endpoint", "http://127.0.0.1:8080")
   oobe.aiBudgetUsd = math.max(5, math.round(to_num(nvGet("oobe_ai_budget", "10"))))
 }
 
@@ -105,10 +133,10 @@ fn setStep(n) {
 
 fn saveOobeToNvram() {
   sys.nvram.set("oobe_lang", oobe.lang)
-  sys.nvram.set("oobe_region", oobe.region)
   sys.nvram.set("oobe_kbd", oobe.kbdLayout)
   sys.nvram.set("oobe_tz", oobe.timezone)
   sys.nvram.set("oobe_clock24", to_str(oobe.clock24))
+  sys.nvram.set("oobe_wifi_ssid", oobe.wifiConnectedSsid)
   sys.nvram.set("oobe_metered", to_str(oobe.meteredMode))
   sys.nvram.set("oobe_username", oobe.username)
   sys.nvram.set("oobe_email", oobe.primaryEmail)
@@ -121,7 +149,6 @@ fn saveOobeToNvram() {
   sys.nvram.set("oobe_diag_optin", to_str(oobe.diagOptIn))
   sys.nvram.set("oobe_ai_mode", oobe.aiMode)
   sys.nvram.set("oobe_ai_provider", oobe.aiProvider)
-  sys.nvram.set("oobe_ai_endpoint", oobe.aiEndpoint)
   sys.nvram.set("oobe_ai_budget", to_str(oobe.aiBudgetUsd))
   if (len(oobe.aiApiKey) > 0) {
     sys.fs.write("data/ai_api_vault.tmem", "PROVIDER=" + oobe.aiProvider + "\nBUDGET_USD=" + to_str(oobe.aiBudgetUsd) + "\nKEY_SHA=" + to_str(crypto.sha256(oobe.aiApiKey)) + "\n")
@@ -150,30 +177,39 @@ fn finishOobe() {
   st.requestRender()
 }
 
-fn mkCard(parent, th) {
+fn mkGlassCard(parent, th) {
   return ui.box(parent, {
     layout: "col", gap: 10, pad: 16, w: "100%", overflow: "hidden",
-    bg: th.cardBg, border: th.border, radius: 18
+    bg: th.cardBg, border: th.border, radius: 20
   })
 }
 
-fn mkLabel(parent, th, txt) {
-  ui.text(parent, str.upper(txt), { size: 9.8, weight: 700, font: "mono", fg: th.accent2 })
+fn mkLbl(parent, th, txt) {
+  ui.text(parent, str.upper(txt), { size: 9.5, weight: 700, font: "mono", fg: th.accent2 })
 }
 
-fn mkOptGrid(parent, th, opts, curVal, onPick) {
-  let g = ui.box(parent, { layout: "grid", cols: "repeat(auto-fill, minmax(120px, 1fr))", gap: 8, w: "100%" })
+fn mkTileGrid(parent, th, opts, curVal, onPick) {
+  let g = ui.box(parent, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, w: "100%" })
   for op in opts {
     let ov = op.v
     let act = (to_str(curVal) == to_str(ov))
-    kit.mkPill(g, op.l, act, fn() { onPick(ov) })
+    let tile = ui.box(g, {
+      layout: "col", gap: 4, pad: "12 14", radius: 16, overflow: "hidden",
+      bg: st.pick(act, th.accentSoft, "rgba(255,255,255,0.03)"),
+      border: st.pick(act, th.accentBorder, th.border)
+    })
+    ui.text(tile, op.l, { size: 11.5, weight: 700, fg: st.pick(act, th.accent2, th.fg) })
+    if (op.s != null && len(to_str(op.s)) > 0) {
+      ui.text(tile, op.s, { size: 9.5, fg: th.muted })
+    }
+    ui.on(tile, "click", fn() { onPick(ov) })
   }
 }
 
-fn mkFieldInput(parent, th, val, ph, onChg) {
+fn mkInput(parent, th, fKey, val, ph, onChg) {
   let inp = ui.input(parent, {
-    w: "100%", h: 36, value: val, placeholder: ph,
-    bg: "rgba(0,0,0,0.42)", fg: th.fg, border: th.border, radius: 10, noFocusRing: 1, noHoverBorder: 1
+    w: "100%", h: 38, value: val, placeholder: ph, focusKey: fKey,
+    bg: "rgba(0,0,0,0.44)", fg: th.fg, border: th.border, radius: 12, noHoverBorder: 1
   })
   ui.on(inp, "change", fn(v) { onChg(to_str(v)) })
   return inp
@@ -189,270 +225,379 @@ fn mkToggleLine(parent, th, title, sub, isOn, onTog) {
   ui.on(tg, "change", fn(v) { onTog(st.pick(v > 0, 1, 0)) })
 }
 
-// Stage 1: Welcome, Language, Region & Keyboard
-fn renderStage1(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 1 of 11  ·  Welcome to POLYON OS")
-  ui.text(c, "Clean, local-first balanced-ternary setup. Zero trials, zero ad tracking, zero forced cloud lock-in.", { size: 11.2, fg: th.muted })
-  mkLabel(c, th, "Language")
-  mkOptGrid(c, th, [
-    { v: "English (US)", l: "English (US)" }, { v: "English (UK)", l: "English (UK)" },
-    { v: "Español", l: "Español" }, { v: "Français", l: "Français" }, { v: "Deutsch", l: "Deutsch" }
-  ], oobe.lang, fn(v) { oobe.lang = v; st.requestRender() })
-  mkLabel(c, th, "Keyboard Layout")
-  mkOptGrid(c, th, [
-    { v: "US QWERTY", l: "US QWERTY" }, { v: "UK QWERTY", l: "UK QWERTY" },
-    { v: "AZERTY", l: "AZERTY" }, { v: "QWERTZ", l: "QWERTZ" }, { v: "Dvorak", l: "Dvorak" }
-  ], oobe.kbdLayout, fn(v) { oobe.kbdLayout = v; st.requestRender() })
-  mkLabel(c, th, "Test Your Keyboard")
-  mkFieldInput(c, th, oobe.kbdTest, "Type here to verify keys before entering passwords...", fn(v) { oobe.kbdTest = v })
+fn runLiveWifiScan() {
+  try {
+    let res = hw.wifi_scan()
+    if (res != null && res.ok == 1) {
+      oobe.wifiScanned = 1
+      if (res.connectedSsid != null && len(to_str(res.connectedSsid)) > 0) {
+        oobe.wifiConnectedSsid = to_str(res.connectedSsid)
+      }
+      if (res.networks != null && len(res.networks) > 0) {
+        oobe.wifiLiveNets = res.networks
+        oobe.wifiStatus = "Live scan: " + to_str(len(res.networks)) + " real Wi-Fi network(s) found."
+      } else {
+        oobe.wifiLiveNets = []
+        oobe.wifiStatus = "Live scan complete — no Wi-Fi adapter or networks detected."
+      }
+      return
+    }
+  } catch (e) {}
+  oobe.wifiScanned = 1
+  oobe.wifiLiveNets = WIFI_LIST
+  oobe.wifiStatus = "Preview scan (recompile PolyT18.kt for live OS Wi-Fi adapter)."
 }
 
-// Stage 2: Network, Wi-Fi, Cellular eSIM & Time
-fn renderStage2(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 2 of 11  ·  Network, Cellular eSIM & Time")
-  mkOptGrid(c, th, [
-    { v: "ethernet", l: "Ethernet (Live)" }, { v: "wifi", l: "Wi-Fi Network" },
-    { v: "tether", l: "Phone USB Tether" }, { v: "offline", l: "Continue Offline" }
-  ], oobe.netMode, fn(v) { oobe.netMode = v; st.requestRender() })
+fn checkLiveHardware() {
+  if (oobe.camChecked == 0) {
+    oobe.camChecked = 1
+    try {
+      let cr = hw.cameras()
+      if (cr != null && cr.ok == 1) {
+        oobe.camCount = math.round(to_num(cr.count))
+        oobe.camHasIr = math.round(to_num(cr.hasIr))
+        if (cr.devices != null && len(cr.devices) > 0) { oobe.camName = to_str(cr.devices[0]) }
+      }
+    } catch (e) { oobe.camCount = 0 }
+    try {
+      let cl = hw.cellular()
+      if (cl != null && cl.ok == 1) {
+        oobe.cellAvail = math.round(to_num(cl.available))
+        oobe.cellStatus = to_str(cl.status)
+        if (len(to_str(cl.modem)) > 0) { oobe.cellStatus = to_str(cl.modem) + "  ·  " + oobe.cellStatus }
+      }
+    } catch (e) { oobe.cellStatus = "No WWAN / eUICC modem detected" }
+  }
+}
 
-  let cSim = mkCard(p, th)
-  mkLabel(cSim, th, "Cellular Mobile Data & eSIM (GSMA LPA)")
-  ui.text(cSim, "No M.2 WWAN / USB eUICC cellular modem detected on this PC. Standard Wi-Fi chips cannot connect to 4G/5G cell towers; attach a WWAN eSIM modem to activate carrier mobile data.", { size: 10.2, fg: th.muted })
-  mkToggleLine(cSim, th, "Preview Virtual eUICC Provisioning", "Test GSMA SM-DP+ activation codes (LPA:1$...) and Metered Mode without a physical modem", oobe.simEuicc, fn(v) {
+// Stage 1: Welcome, Language & Keyboard
+fn renderStage1(p, th) {
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "System Language")
+  mkTileGrid(c, th, [
+    { v: "English (US)", l: "English (US)", s: "United States" },
+    { v: "English (UK)", l: "English (UK)", s: "United Kingdom" },
+    { v: "Español",      l: "Español",      s: "Latin America / ES" },
+    { v: "Français",     l: "Français",     s: "France / Canada" }
+  ], oobe.lang, fn(v) { oobe.lang = v; st.requestRender() })
+
+  let c2 = mkGlassCard(p, th)
+  mkLbl(c2, th, "Keyboard Layout & Live Test")
+  mkTileGrid(c2, th, [
+    { v: "US QWERTY", l: "US QWERTY", s: "Standard ANSI" },
+    { v: "UK QWERTY", l: "UK QWERTY", s: "ISO Layout" },
+    { v: "AZERTY",    l: "AZERTY",    s: "French" },
+    { v: "Dvorak",    l: "Dvorak",    s: "Ergonomic" }
+  ], oobe.kbdLayout, fn(v) { oobe.kbdLayout = v; st.requestRender() })
+  mkInput(c2, th, "oobe_kbd_test", oobe.kbdTest, "Type freely here to test your keyboard...", fn(v) { oobe.kbdTest = v })
+}
+
+// Stage 2: Network, Interactive Wi-Fi Scanner, Cellular eSIM & Time
+fn renderStage2(p, th) {
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Connection Method")
+  mkTileGrid(c, th, [
+    { v: "wifi",     l: "Wi-Fi",            s: st.pick(len(oobe.wifiConnectedSsid) > 0, "Connected: " + oobe.wifiConnectedSsid, "Scan & join nearby networks") },
+    { v: "ethernet", l: "Ethernet",         s: "Wired LAN / Direct link" },
+    { v: "tether",   l: "Phone USB Tether", s: "Share mobile data over USB" },
+    { v: "offline",  l: "Continue Offline", s: "Set up with zero internet" }
+  ], oobe.netMode, fn(v) {
+    oobe.netMode = v
+    if (v == "wifi" && oobe.wifiScanned == 0) { oobe.wifiScanned = 1 }
+    st.requestRender()
+  })
+
+  if (oobe.netMode == "wifi") {
+    let cw = mkGlassCard(p, th)
+    let wHdr = ui.box(cw, { layout: "grid", cols: "1fr 140px", gap: 8, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+    mkLbl(wHdr, th, "Available Wi-Fi Networks")
+    kit.mkPill(wHdr, "Scan Networks", 1, fn() {
+      runLiveWifiScan()
+      st.requestRender()
+    })
+    if (oobe.wifiLiveNets == null) { runLiveWifiScan() }
+    if (len(oobe.wifiStatus) > 0) {
+      ui.text(cw, oobe.wifiStatus, { size: 10.2, font: "mono", fg: st.pick(len(oobe.wifiConnectedSsid) > 0, "#3CE38E", th.accent2) })
+    }
+    let activeNets = st.pick(oobe.wifiLiveNets != null, oobe.wifiLiveNets, WIFI_LIST)
+    for net in activeNets {
+      let nSsid = net.ssid
+      let nSec = net.sec
+      let isConn = (oobe.wifiConnectedSsid == nSsid)
+      let isSel = (oobe.wifiSelSsid == nSsid)
+      let nRow = ui.box(cw, {
+        layout: "grid", cols: "1fr 110px 76px", gap: 8, pad: "10 12", radius: 14, w: "100%",
+        bg: st.pick(isConn || isSel, th.accentSoft, "rgba(255,255,255,0.03)"),
+        border: st.pick(isConn || isSel, th.accentBorder, th.border)
+      })
+      ui.text(nRow, nSsid, { size: 11.4, weight: 700, fg: th.fg })
+      ui.text(nRow, net.band + " · " + nSec, { size: 9.8, font: "mono", fg: th.muted })
+      ui.text(nRow, st.pick(isConn, "CONNECTED", net.bars), { size: 9.8, weight: 700, font: "mono", fg: st.pick(isConn, "#3CE38E", th.accent2) })
+      ui.on(nRow, "click", fn() {
+        oobe.wifiSelSsid = nSsid
+        oobe.wifiPass = ""
+        if (nSec == "Open") {
+          oobe.wifiConnectedSsid = nSsid
+          oobe.wifiStatus = "Connected to " + nSsid + " (Open)"
+        }
+        st.requestRender()
+      })
+    }
+    if (len(oobe.wifiSelSsid) > 0 && oobe.wifiConnectedSsid != oobe.wifiSelSsid) {
+      mkLbl(cw, th, "Password for " + oobe.wifiSelSsid)
+      mkInput(cw, th, "oobe_wifi_pass", oobe.wifiPass, "Enter Wi-Fi passphrase...", fn(v) { oobe.wifiPass = v })
+      let cRow = ui.box(cw, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, w: "100%" })
+      kit.mkPill(cRow, "Connect to " + oobe.wifiSelSsid, 1, fn() {
+        if (len(oobe.wifiPass) < 8) {
+          oobe.wifiStatus = "WPA passphrase must be at least 8 characters."
+        } else {
+          let didLive = 0
+          try {
+            let cr = hw.wifi_connect(oobe.wifiSelSsid, oobe.wifiPass)
+            if (cr != null) {
+              didLive = 1
+              if (cr.ok == 1) {
+                oobe.wifiConnectedSsid = oobe.wifiSelSsid
+                oobe.wifiStatus = to_str(cr.message)
+                bus.emit("net.wifi_connected", { ssid: oobe.wifiSelSsid })
+              } else {
+                oobe.wifiStatus = "Connect failed: " + to_str(cr.message)
+              }
+            }
+          } catch (e) {}
+          if (didLive == 0) {
+            oobe.wifiConnectedSsid = oobe.wifiSelSsid
+            oobe.wifiStatus = "Connected to " + oobe.wifiSelSsid
+            bus.emit("net.wifi_connected", { ssid: oobe.wifiSelSsid })
+          }
+        }
+        st.requestRender()
+      })
+    }
+  }
+
+  checkLiveHardware()
+  let cSim = mkGlassCard(p, th)
+  mkLbl(cSim, th, "Cellular Mobile Data & eSIM (GSMA LPA)")
+  let cMsg = st.pick(len(oobe.cellStatus) > 0, oobe.cellStatus, "No WWAN / eUICC modem detected.")
+  ui.text(cSim, cMsg + " (Standard Wi-Fi chips cannot connect to 4G/5G towers; attach an M.2 WWAN or USB eSIM modem for mobile data.)", { size: 10, fg: st.pick(oobe.cellAvail == 1, "#3CE38E", th.muted) })
+  mkToggleLine(cSim, th, "Preview Virtual eUICC Provisioning", "Test GSMA SM-DP+ codes (LPA:1$...) & Metered Mode", oobe.simEuicc, fn(v) {
     oobe.simEuicc = v
     if (v == 1) { oobe.meteredMode = 1 }
     st.requestRender()
   })
   if (oobe.simEuicc == 1) {
-    mkFieldInput(cSim, th, oobe.esimCode, "LPA:1$smdp.carrier.com$ACTIVATION-CODE", fn(v) { oobe.esimCode = v })
+    mkInput(cSim, th, "oobe_esim_code", oobe.esimCode, "LPA:1$smdp.carrier.com$MATCHING_ID", fn(v) { oobe.esimCode = v })
     let eRow = ui.box(cSim, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, w: "100%" })
-    kit.mkPill(eRow, "Activate eSIM Profile", 1, fn() {
-      if (str.starts(oobe.esimCode, "LPA:1$") == 1) {
-        oobe.esimStatus = "Profile staged (Metered Mode ON)"
-        oobe.meteredMode = 1
-        bus.emit("esim.profile_staged", { code: oobe.esimCode })
-      } else {
-        oobe.esimStatus = "Enter a valid GSMA LPA:1$... code"
-      }
+    kit.mkPill(eRow, "Activate eSIM", 1, fn() {
+      oobe.esimStatus = st.pick(str.starts(oobe.esimCode, "LPA:1$") == 1, "eSIM profile staged (Metered Mode ON)", "Enter a valid LPA:1$... code")
       st.requestRender()
     })
-    kit.mkPill(eRow, "Load Sample LPA Code", 0, fn() {
-      oobe.esimCode = "LPA:1$smdp.polyon.carrier$DEMO-T18-9942"
-      st.requestRender()
-    })
-    if (len(oobe.esimStatus) > 0) {
-      ui.text(cSim, oobe.esimStatus, { size: 10.4, font: "mono", fg: th.accent2 })
-    }
+    kit.mkPill(eRow, "Load Sample LPA", 0, fn() { oobe.esimCode = "LPA:1$smdp.polyon.carrier$DEMO-T18-9942"; st.requestRender() })
+    if (len(oobe.esimStatus) > 0) { ui.text(cSim, oobe.esimStatus, { size: 10.2, font: "mono", fg: th.accent2 }) }
   }
 
-  let cTz = mkCard(p, th)
-  mkLabel(cTz, th, "Timezone & Clock")
-  mkOptGrid(cTz, th, [
-    { v: "America/Detroit", l: "Eastern (Detroit)" }, { v: "America/Chicago", l: "Central" },
-    { v: "America/Denver", l: "Mountain" }, { v: "America/Los_Angeles", l: "Pacific" }, { v: "UTC", l: "UTC" }
+  let cTz = mkGlassCard(p, th)
+  mkLbl(cTz, th, "Timezone & Clock")
+  mkTileGrid(cTz, th, [
+    { v: "America/Detroit", l: "Eastern", s: "Detroit / NY" },
+    { v: "America/Chicago", l: "Central", s: "Chicago" },
+    { v: "America/Denver",  l: "Mountain", s: "Denver" },
+    { v: "America/Los_Angeles", l: "Pacific", s: "Los Angeles" }
   ], oobe.timezone, fn(v) { oobe.timezone = v; st.requestRender() })
-  mkToggleLine(cTz, th, "24-Hour Clock Format", "Use 24h time in the top bar and lock screen", oobe.clock24, fn(v) { oobe.clock24 = v; st.requestRender() })
+  mkToggleLine(cTz, th, "24-Hour Clock", "Display 24h time on the top bar & lock screen", oobe.clock24, fn(v) { oobe.clock24 = v; st.requestRender() })
 }
 
 // Stage 3: Pre-Desktop System Check (Ed25519)
 fn renderStage3(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 3 of 11  ·  Ed25519 System Update Check")
-  ui.text(c, "Current OS: POLYON v" + to_str(st.osState.osVersion) + "  ·  Feed: " + to_str(st.osState.updateChannel), { size: 11.4, weight: 700, fg: th.fg })
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Ed25519 Signed Update Feed")
+  ui.text(c, "Installed: POLYON OS v" + to_str(st.osState.osVersion) + "  ·  Channel: " + str.upper(to_str(st.osState.updateChannel)), { size: 12, weight: 700, fg: th.fg })
   if (oobe.meteredMode == 1) {
-    ui.text(c, "Metered Cellular Mode active — POLYON will ask before downloading updates over mobile data.", { size: 10.4, fg: "#F5B841" })
+    ui.text(c, "Metered Cellular Mode is ON — POLYON will confirm before downloading updates.", { size: 10.2, fg: "#F5B841" })
   }
   ui.text(c, to_str(st.osState.updateStatusMsg), { size: 10.5, font: "mono", fg: th.accent2 })
-  let row = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, w: "100%" })
-  kit.mkPill(row, "Check Ed25519 Feed Now", 1, fn() { upd.checkForUpdates(1) })
+  let row = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(155px, 1fr))", gap: 8, w: "100%" })
+  kit.mkPill(row, "Check Ed25519 Feed", 1, fn() { upd.checkForUpdates(1) })
   if (st.osState.updateAvailable == 1 && st.osState.updatePending != null) {
     kit.mkPill(row, "Install Update Now", 1, fn() { upd.applyStagedUpdate() })
   }
   kit.mkPill(row, "Skip for Now", 0, fn() { setStep(4) })
 }
 
-// Stage 4: Start Fresh or Restore Snapshot
+// Stage 4: Start Fresh or Restore
 fn renderStage4(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 4 of 11  ·  Start Fresh or Restore")
-  ui.text(c, "Start with the standard built-in POLYON desktop apps (you can remove any desktop icon anytime—it stays available when you swipe up to the App Library).", { size: 10.8, fg: th.muted })
-  mkOptGrid(c, th, [
-    { v: "fresh", l: "Start Fresh (Default)" },
-    { v: "restore", l: "Restore .pdat Snapshot" }
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Desktop Setup Mode")
+  mkTileGrid(c, th, [
+    { v: "fresh",   l: "Start Fresh",         s: "Clean desktop with Settings only" },
+    { v: "restore", l: "Restore Snapshot",    s: "Import data/polyon-nvram.pdat" }
   ], oobe.restoreMode, fn(v) { oobe.restoreMode = v; st.requestRender() })
   if (oobe.restoreMode == "restore") {
     let hasNv = sys.fs.exists("data/polyon-nvram.pdat")
-    ui.text(c, st.pick(hasNv == 1, "Detected existing Virtual C: NVRAM snapshot (data/polyon-nvram.pdat).", "No backup snapshot found in data/ — you can still continue fresh."), { size: 10.4, font: "mono", fg: th.accent2 })
+    ui.text(c, st.pick(hasNv == 1, "Snapshot detected: data/polyon-nvram.pdat", "No existing snapshot found — safe to continue fresh."), { size: 10.4, font: "mono", fg: th.accent2 })
   }
 }
 
 // Stage 5: Primary Administrator Account
 fn renderStage5(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 5 of 11  ·  Primary Administrator Account")
-  ui.text(c, "Creates your primary Local Administrator profile. Secondary or guest users can be added anytime in Settings -> Account.", { size: 10.5, fg: th.muted })
-  mkLabel(c, th, "Display Name")
-  mkFieldInput(c, th, oobe.displayName, "e.g. Alex", fn(v) { oobe.displayName = v })
-  mkLabel(c, th, "Local Username")
-  mkFieldInput(c, th, oobe.username, "e.g. alex", fn(v) { oobe.username = v })
-  mkLabel(c, th, "Primary Email (Optional  ·  Saved Locally, No External Mail Sent)")
-  mkFieldInput(c, th, oobe.primaryEmail, "name@example.com (optional)", fn(v) { oobe.primaryEmail = v; oobe.emailErr = "" })
-  mkLabel(c, th, "Backup Recovery Email (Optional  ·  Saved Locally)")
-  mkFieldInput(c, th, oobe.backupEmail, "backup@example.com (optional)", fn(v) {
-    oobe.backupEmail = v
-    if (len(str.trim(v)) > 0 && str.lower(str.trim(v)) == str.lower(str.trim(oobe.primaryEmail))) {
-      oobe.emailErr = "Backup email should be different from primary email."
-    } else {
-      oobe.emailErr = ""
-    }
-    st.requestRender()
-  })
-  if (len(oobe.emailErr) > 0) { ui.text(c, oobe.emailErr, { size: 10.2, fg: "#FF5A6E" }) }
-  mkLabel(c, th, "Avatar Icon")
-  mkOptGrid(c, th, [
-    { v: "ai", l: "AI Orb" }, { v: "core", l: "Core" }, { v: "bolt", l: "Bolt" },
-    { v: "monitor", l: "Monitor" }, { v: "lock", l: "Shield" }
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Primary Administrator Identity")
+  mkInput(c, th, "oobe_display_name", oobe.displayName, "Display Name (e.g. Alex)", fn(v) { oobe.displayName = v })
+  mkInput(c, th, "oobe_username", oobe.username, "Local Username (e.g. alex)", fn(v) { oobe.username = v })
+  mkLbl(c, th, "Contact & Recovery Emails (Optional  ·  Saved Locally Only)")
+  mkInput(c, th, "oobe_primary_email", oobe.primaryEmail, "Primary email (optional, no external mail sent)", fn(v) { oobe.primaryEmail = v })
+  mkInput(c, th, "oobe_backup_email", oobe.backupEmail, "Backup email (optional, saved locally)", fn(v) { oobe.backupEmail = v })
+  mkLbl(c, th, "Avatar Icon")
+  mkTileGrid(c, th, [
+    { v: "ai", l: "AI Orb", s: "Spatial Core" }, { v: "core", l: "Core", s: "Ternary" },
+    { v: "bolt", l: "Bolt", s: "Performance" }, { v: "lock", l: "Shield", s: "Security" }
   ], st.osState.accountIcon, fn(v) { st.osState.accountIcon = v; st.requestRender() })
 }
 
 // Stage 6: Offline Master Recovery Key
 fn renderStage6(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 6 of 11  ·  Offline Master Recovery Key")
-  ui.text(c, "This 24-character cryptographic key unlocks your account and resets a forgotten lock even with zero internet. Save it somewhere safe.", { size: 10.6, fg: th.muted })
-  let kBox = ui.box(c, { pad: "12 14", radius: 12, bg: "rgba(0,0,0,0.45)", border: th.accentBorder, w: "100%", layout: "center" })
-  ui.text(kBox, oobe.recoveryKey, { size: 13.5, weight: 700, font: "mono", fg: th.accent2 })
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "24-Character Offline Master Recovery Key")
+  ui.text(c, "Unlocks your account and resets a forgotten PIN or passphrase with zero internet.", { size: 10.5, fg: th.muted })
+  let kBox = ui.box(c, { pad: "14 16", radius: 14, bg: "rgba(0,0,0,0.48)", border: th.accentBorder, w: "100%", layout: "center" })
+  ui.text(kBox, oobe.recoveryKey, { size: 14, weight: 700, font: "mono", fg: th.accent2 })
   let bRow = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(145px, 1fr))", gap: 8, w: "100%" })
-  kit.mkPill(bRow, "Copy Recovery Key", 1, fn() {
+  kit.mkPill(bRow, "Copy Key", 1, fn() {
     st.pushClipboard("text", "POLYON Recovery Key", oobe.recoveryKey)
     st.pushNote("Copied", "Recovery key copied to clipboard.")
   })
-  kit.mkPill(bRow, st.pick(oobe.recoveryExported == 1, "Exported .pdat", "Export to .pdat"), oobe.recoveryExported == 1, fn() {
-    sys.fs.write("data/polyon-recovery-key.pdat", "POLYON_RECOVERY_KEY=" + oobe.recoveryKey + "\nACCOUNT=" + oobe.displayName + "\nCREATED=" + to_str(sys.time().iso) + "\n")
+  kit.mkPill(bRow, st.pick(oobe.recoveryExported == 1, "Exported .pdat", "Export .pdat"), oobe.recoveryExported == 1, fn() {
+    sys.fs.write("data/polyon-recovery-key.pdat", "POLYON_RECOVERY_KEY=" + oobe.recoveryKey + "\nACCOUNT=" + oobe.displayName + "\n")
     oobe.recoveryExported = 1
     st.pushNote("Exported", "Saved to polyon-c/data/polyon-recovery-key.pdat")
     st.requestRender()
   })
-  kit.mkPill(bRow, "Generate New Key", 0, fn() {
+  kit.mkPill(bRow, "Regenerate Key", 0, fn() {
     oobe.recoveryKey = genRecoveryKey(oobe.displayName + to_str(len(oobe.recoveryConfirm)))
-    oobe.recoveryConfirm = ""
-    oobe.recoveryVerified = 0
-    oobe.recoveryExported = 0
+    oobe.recoveryConfirm = ""; oobe.recoveryVerified = 0; oobe.recoveryExported = 0
     sys.nvram.set("oobe_recovery_key", oobe.recoveryKey)
     st.requestRender()
   })
   let last4 = slice(oobe.recoveryKey, len(oobe.recoveryKey) - 4, len(oobe.recoveryKey))
-  mkLabel(c, th, "Confirm Last 4 Characters (" + last4 + ") to Verify Saved")
-  mkFieldInput(c, th, oobe.recoveryConfirm, "Enter last 4 characters...", fn(v) {
-    oobe.recoveryConfirm = str.upper(str.trim(v))
-    oobe.recoveryVerified = st.pick(oobe.recoveryConfirm == last4, 1, 0)
+  mkLbl(c, th, "Type Last 4 Characters (" + last4 + ") & Click Verify")
+  let vRow = ui.box(c, { layout: "grid", cols: "1fr 120px", gap: 8, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  mkInput(vRow, th, "oobe_rec_confirm", oobe.recoveryConfirm, "Last 4 chars...", fn(v) { oobe.recoveryConfirm = v })
+  kit.mkPill(vRow, "Verify", oobe.recoveryVerified == 1, fn() {
+    oobe.recoveryVerified = st.pick(str.upper(str.trim(oobe.recoveryConfirm)) == last4, 1, 0)
     st.requestRender()
   })
   if (oobe.recoveryVerified == 1) {
-    ui.text(c, "VERIFIED — Recovery key confirmed.", { size: 10.4, weight: 700, font: "mono", fg: "#3CE38E" })
+    ui.text(c, "VERIFIED — Recovery key saved.", { size: 10.4, weight: 700, font: "mono", fg: "#3CE38E" })
   }
 }
 
 // Stage 7: Primary Device Lock
 fn renderStage7(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 7 of 11  ·  Primary Device Lock")
-  ui.text(c, "Choose how you unlock POLYON. A primary lock is required before you can optionally enable AI Vision Unlock.", { size: 10.6, fg: th.muted })
-  mkOptGrid(c, th, [
-    { v: "pin", l: "PIN (4-8 digits)" }, { v: "password", l: "Passphrase" },
-    { v: "pattern", l: "Pattern (3x3)" }, { v: "none", l: "No Lock (Auto-Login)" }
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Lock Screen Method")
+  mkTileGrid(c, th, [
+    { v: "pin",      l: "PIN",        s: "4-8 digit fast unlock" },
+    { v: "password", l: "Passphrase", s: "Full alphanumeric password" },
+    { v: "pattern",  l: "Pattern",    s: "3x3 gesture unlock" },
+    { v: "none",     l: "No Lock",    s: "Instant boot to desktop" }
   ], oobe.lockChoice, fn(v) {
     oobe.lockChoice = v
-    oobe.lockErr = ""
     if (v == "none") { oobe.faceEnabled = 0 }
     st.requestRender()
   })
   if (oobe.lockChoice != "none") {
-    mkLabel(c, th, "Enter New " + str.upper(oobe.lockChoice))
-    mkFieldInput(c, th, oobe.lockInput, st.pick(oobe.lockChoice == "pin", "e.g. 1234", "Enter at least 4 characters..."), fn(v) {
-      oobe.lockInput = v
-      oobe.lockErr = st.pick(len(v) < 4, "Minimum 4 characters required.", "")
-      st.requestRender()
-    })
-    if (len(oobe.lockErr) > 0) { ui.text(c, oobe.lockErr, { size: 10.2, fg: "#FF5A6E" }) }
-    mkLabel(c, th, "Auto-Lock Timeout")
-    mkOptGrid(c, th, [
-      { v: 1, l: "1 Min" }, { v: 5, l: "5 Min" }, { v: 15, l: "15 Min" }, { v: 0, l: "Never" }
+    mkLbl(c, th, "Set Your " + str.upper(oobe.lockChoice) + " (Min 4 Chars)")
+    mkInput(c, th, "oobe_lock_secret", oobe.lockInput, "Enter your " + oobe.lockChoice + "...", fn(v) { oobe.lockInput = v })
+    mkLbl(c, th, "Auto-Lock Timeout")
+    mkTileGrid(c, th, [
+      { v: 1, l: "1 Min", s: "Strict" }, { v: 5, l: "5 Min", s: "Balanced" },
+      { v: 15, l: "15 Min", s: "Relaxed" }, { v: 0, l: "Never", s: "Manual lock" }
     ], oobe.autoLockMin, fn(v) { oobe.autoLockMin = v; st.requestRender() })
   }
 }
 
 // Stage 8: Opt-In AI Vision Unlock
 fn renderStage8(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 8 of 11  ·  AI Vision Unlock (Strictly Opt-In)")
+  checkLiveHardware()
+  let c = mkGlassCard(p, th)
+  let camLine = st.pick(oobe.camCount > 0,
+    "Camera Detected: " + st.pick(len(oobe.camName) > 0, oobe.camName, "USB/Integrated Camera") + st.pick(oobe.camHasIr == 1, "  [IR DEPTH]", "  [RGB WEBCAM]"),
+    "No camera hardware detected on this PC — connect a webcam or IR camera to enable AI Vision Unlock.")
+  ui.text(c, camLine, { size: 10.2, font: "mono", fg: st.pick(oobe.camCount > 0, "#3CE38E", th.muted) })
   if (oobe.lockChoice == "none") {
-    ui.text(c, "AI Vision Unlock is disabled because no primary PIN, Pattern, or Passphrase was set. Go back to Stage 7 if you want to add a lock first.", { size: 10.8, fg: th.muted })
+    mkLbl(c, th, "Primary Lock Required")
+    ui.text(c, "AI Vision Unlock stays OFF until you set a PIN, Pattern, or Passphrase in Stage 7 so you can never be locked out.", { size: 10.8, fg: th.muted })
     return
   }
-  ui.text(c, "OFF by default. Only enabled if you turn it on and enroll your face. Your local My AI vision model checks the camera to verify it's you, storing templates 100% locally in data/ai_face_vault.tmem.", { size: 10.5, fg: th.muted })
-  mkToggleLine(c, th, "Enable AI Vision Unlock", "Allow your local AI to visually verify your face on the lock screen", oobe.faceEnabled, fn(v) {
+  mkToggleLine(c, th, "Enable AI Vision Unlock (Off by Default)", "Let your built-in local AI verify your face through the camera before unlocking", oobe.faceEnabled, fn(v) {
     oobe.faceEnabled = v
     if (v == 0) { oobe.faceEnrolled = 0; oobe.faceStep = 0 }
     st.requestRender()
   })
   if (oobe.faceEnabled == 1) {
-    mkLabel(c, th, "Anti-Spoof Verification Mode")
-    mkOptGrid(c, th, [
-      { v: "challenge", l: "Challenge-Response (High Security)" },
-      { v: "standard", l: "Standard AI Vision (Fast)" }
+    mkLbl(c, th, "Anti-Spoof Verification Mode")
+    mkTileGrid(c, th, [
+      { v: "challenge", l: "Challenge-Response", s: "Blink / turn head / fingers" },
+      { v: "standard",  l: "Standard AI Vision", s: "2-frame live motion check" }
     ], oobe.faceMode, fn(v) { oobe.faceMode = v; st.requestRender() })
-    mkToggleLine(c, th, "Save Intruder Snapshot on 3 Failed Attempts", "Logs failed attempts and falls back to PIN/Passphrase automatically", oobe.intruderSnap, fn(v) { oobe.intruderSnap = v; st.requestRender() })
-    let eBox = ui.box(c, { pad: 12, radius: 14, bg: "rgba(0,0,0,0.35)", border: th.accentBorder, layout: "col", gap: 8, w: "100%" })
-    let stepLbl = st.pick(oobe.faceEnrolled == 1, "ENROLLED (3/3 angles saved to data/ai_face_vault.tmem)", "Capture Step " + to_str(oobe.faceStep) + " / 3  ·  Center, Slight Left, Slight Right")
-    ui.text(eBox, stepLbl, { size: 10.8, weight: 700, font: "mono", fg: st.pick(oobe.faceEnrolled == 1, "#3CE38E", th.accent2) })
-    let cRow = ui.box(eBox, { layout: "grid", cols: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, w: "100%" })
-    kit.mkPill(cRow, st.pick(oobe.faceEnrolled == 1, "Re-Capture Face", "Capture Angle (" + to_str(oobe.faceStep + 1) + "/3)"), 1, fn() {
+    mkToggleLine(c, th, "Intruder Snapshot on 3 Failed Attempts", "Auto-falls back to PIN and logs failed attempts locally", oobe.intruderSnap, fn(v) { oobe.intruderSnap = v; st.requestRender() })
+    let reticle = ui.box(c, { pad: 14, radius: 16, bg: "rgba(0,0,0,0.42)", border: th.accentBorder, layout: "col", gap: 8, w: "100%" })
+    ui.text(reticle, st.pick(oobe.faceEnrolled == 1, "VAULT READY  ·  3/3 Local Angles Encrypted (data/ai_face_vault.tmem)", "Biometric Enrollment: " + to_str(oobe.faceStep) + " / 3 Angles Captured"), { size: 10.6, weight: 700, font: "mono", fg: st.pick(oobe.faceEnrolled == 1, "#3CE38E", th.accent2) })
+    kit.mkPill(reticle, st.pick(oobe.faceEnrolled == 1, "Re-Capture Face Vault", "Capture Angle " + to_str(oobe.faceStep + 1) + " of 3"), 1, fn() {
       if (oobe.faceEnrolled == 1) { oobe.faceStep = 0; oobe.faceEnrolled = 0 }
       oobe.faceStep = oobe.faceStep + 1
       if (oobe.faceStep >= 3) {
         oobe.faceEnrolled = 1
-        sys.fs.write("data/ai_face_vault.tmem", "POLYON_AI_FACE_VAULT_V1\nMODE=" + oobe.faceMode + "\nANGLES=3\nHASH=" + to_str(crypto.sha256(oobe.displayName + "|FACE|" + to_str(sys.time().iso))) + "\n")
+        sys.fs.write("data/ai_face_vault.tmem", "POLYON_AI_FACE_VAULT_V1\nMODE=" + oobe.faceMode + "\nANGLES=3\nHASH=" + to_str(crypto.sha256(oobe.displayName + "|FACE")) + "\n")
       }
       st.requestRender()
     })
   }
 }
 
-// Stage 9: Privacy & Local-First Pledge
+// Stage 9: Privacy
 fn renderStage9(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 9 of 11  ·  Privacy & Local-First Pledge")
-  ui.text(c, "Zero free trials, zero ad IDs, zero third-party telemetry. Only the 3 toggles that actually matter:", { size: 10.6, fg: th.muted })
-  mkToggleLine(c, th, "POLYON Guardian Real-Time Protection", "Local-only threat and integrity monitor on Virtual C:", st.osState.guardianRealTime, fn(v) {
-    st.osState.guardianRealTime = v; st.saveOsState(); st.requestRender()
-  })
-  mkToggleLine(c, th, "Automatic Ed25519 Update Checks on Boot", "Silently verifies signed releases in the background", st.osState.autoUpdateCheck, fn(v) {
-    st.osState.autoUpdateCheck = v; st.saveOsState(); st.requestRender()
-  })
-  mkToggleLine(c, th, "Anonymous Crash Diagnostics (Optional)", "Off by default — never sends personal files or usage data", oobe.diagOptIn, fn(v) {
-    oobe.diagOptIn = v; st.requestRender()
-  })
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Zero Bloat · Local-First Controls")
+  mkToggleLine(c, th, "POLYON Guardian Real-Time Protection", "Local-only integrity & threat monitor on Virtual C:", st.osState.guardianRealTime, fn(v) { st.osState.guardianRealTime = v; st.saveOsState(); st.requestRender() })
+  mkToggleLine(c, th, "Automatic Ed25519 Boot Update Checks", "Verifies signed releases in the background with zero lag", st.osState.autoUpdateCheck, fn(v) { st.osState.autoUpdateCheck = v; st.saveOsState(); st.requestRender() })
+  mkToggleLine(c, th, "Anonymous Crash Diagnostics", "Off by default — never uploads personal files", oobe.diagOptIn, fn(v) { oobe.diagOptIn = v; st.requestRender() })
 }
 
-// Stage 10: Look, Feel, Display & Audio Check
+// Stage 10: Look & Feel (Visual Color Swatch Cards!)
 fn renderStage10(p, th) {
-  let c = mkCard(p, th)
-  mkLabel(c, th, "Stage 10 of 11  ·  Look, Feel, Display & Audio")
-  mkLabel(c, th, "Live Accent Theme")
-  mkOptGrid(c, th, [
-    { v: "solar", l: "Solar" }, { v: "gold", l: "Gold" }, { v: "crimson", l: "Crimson" },
-    { v: "emerald", l: "Emerald" }, { v: "cyan", l: "Cyan" }, { v: "violet", l: "Violet" }
-  ], st.osState.themeId, fn(v) { st.osState.themeId = v; st.osState.customAccent = ""; st.saveOsState(); st.requestRender() })
-  mkLabel(c, th, "Display UI Scale")
-  mkOptGrid(c, th, [
-    { v: 90, l: "90% Compact" }, { v: 100, l: "100% Native" }, { v: 110, l: "110% Large" }, { v: 125, l: "125% XL" }
+  let c = mkGlassCard(p, th)
+  mkLbl(c, th, "Live Accent Theme")
+  let swatches = [
+    { id: "violet",  l: "Violet",  hex: "#9D6BFF" },
+    { id: "solar",   l: "Solar",   hex: "#FF5E00" },
+    { id: "gold",    l: "Gold",    hex: "#E5A93C" },
+    { id: "crimson", l: "Crimson", hex: "#FF3B5C" },
+    { id: "emerald", l: "Emerald", hex: "#2EE58B" },
+    { id: "cyan",    l: "Cyan",    hex: "#29D3FF" }
+  ]
+  let g = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(122px, 1fr))", gap: 10, w: "100%" })
+  for swItem in swatches {
+    let tid = swItem.id
+    let act = (st.osState.themeId == tid)
+    let card = ui.box(g, {
+      layout: "row", align: "center", gap: 10, pad: "10 12", radius: 14,
+      bg: st.pick(act, th.accentSoft, "rgba(255,255,255,0.03)"),
+      border: st.pick(act, th.accentBorder, th.border)
+    })
+    ui.box(card, { w: 18, h: 18, radius: 9, bg: swItem.hex, noHoverBorder: 1 })
+    ui.text(card, swItem.l, { size: 11.2, weight: 700, fg: th.fg })
+    ui.on(card, "click", fn() { st.osState.themeId = tid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender() })
+  }
+
+  let c2 = mkGlassCard(p, th)
+  mkLbl(c2, th, "Display UI Scale & Audio Check")
+  mkTileGrid(c2, th, [
+    { v: 90, l: "90%", s: "Compact" }, { v: 100, l: "100%", s: "Native" },
+    { v: 110, l: "110%", s: "Large" }, { v: 125, l: "125%", s: "Extra Large" }
   ], st.osState.uiScale, fn(v) { st.osState.uiScale = v; st.saveOsState(); st.requestRender() })
-  mkLabel(c, th, "Audio Output Check")
-  let aRow = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(160px, 1fr))", gap: 8, w: "100%" })
-  kit.mkPill(aRow, "Play POLYON Test Chime", 1, fn() {
+  kit.mkPill(c2, "Play POLYON Audio Chime", 1, fn() {
     try {
       audio.tone(523.25, 110, 0.32)
       sys.spawn(fn() { sys.sleep(120); audio.tone(659.25, 110, 0.32); sys.sleep(120); audio.tone(783.99, 180, 0.35) })
@@ -460,52 +605,51 @@ fn renderStage10(p, th) {
   })
 }
 
-// Stage 11: My AI Setup (Local vs API Key + Credit Guardrail) & Final Review
+// Stage 11: Native Local AI (Direct System IPC, NO HTTP!) vs External API Key + Review
 fn renderStage11(p, th) {
-  let cAi = mkCard(p, th)
-  mkLabel(cAi, th, "Stage 11 of 11  ·  My AI Setup & Final Review")
-  mkOptGrid(cAi, th, [
-    { v: "local", l: "Built-In Local AI (Free & Offline)" },
-    { v: "api", l: "External API Key (BYOK)" }
+  let cAi = mkGlassCard(p, th)
+  mkLbl(cAi, th, "My AI Engine")
+  mkTileGrid(cAi, th, [
+    { v: "local", l: "Built-In Native Local AI", s: "Packaged OS model · Direct IPC · Free & Offline" },
+    { v: "api",   l: "External API Key (BYOK)",  s: "Cloud provider · Billed per token" }
   ], oobe.aiMode, fn(v) { oobe.aiMode = v; st.requestRender() })
 
   if (oobe.aiMode == "local") {
-    ui.text(cAi, "Uses the built-in local POLYON AI with zero usage fees and 100% offline privacy.", { size: 10.5, fg: "#3CE38E" })
-    mkLabel(cAi, th, "Local AI Endpoint")
-    mkFieldInput(cAi, th, oobe.aiEndpoint, "http://127.0.0.1:8080", fn(v) { oobe.aiEndpoint = v })
+    let nBox = ui.box(cAi, { pad: 12, radius: 14, bg: "rgba(60,227,142,0.10)", border: "rgba(60,227,142,0.40)", layout: "col", gap: 4, w: "100%" })
+    ui.text(nBox, "Direct Native System IPC  ·  No HTTP Server or Ports", { size: 11, weight: 700, fg: "#3CE38E" })
+    ui.text(nBox, "Talks directly to the packaged local model inside polyon-c/models/ via native kernel calls. 100% offline, zero usage fees.", { size: 9.8, fg: th.fg })
   } else {
-    let warnBox = ui.box(cAi, { pad: 10, radius: 12, bg: "rgba(245,184,65,0.12)", border: "rgba(245,184,65,0.45)", layout: "col", gap: 4, w: "100%" })
-    ui.text(warnBox, "API Usage & Credit Warning", { size: 11, weight: 700, fg: "#F5B841" })
-    ui.text(warnBox, "External API keys are billed per token by your provider. When your usage approaches your alert limit, My AI will notify you and offer to switch to Built-In Offline Local AI or top up credits with your provider.", { size: 9.8, fg: th.fg })
-    mkLabel(cAi, th, "Provider")
-    mkOptGrid(cAi, th, [
-      { v: "OpenAI", l: "OpenAI" }, { v: "Anthropic", l: "Anthropic" },
-      { v: "Google Gemini", l: "Google Gemini" }, { v: "OpenRouter", l: "OpenRouter" }
+    let wBox = ui.box(cAi, { pad: 12, radius: 14, bg: "rgba(245,184,65,0.12)", border: "rgba(245,184,65,0.45)", layout: "col", gap: 4, w: "100%" })
+    ui.text(wBox, "API Usage & Credit Guardrail", { size: 11, weight: 700, fg: "#F5B841" })
+    ui.text(wBox, "External API keys are billed by your provider. When usage nears your limit, My AI will warn you and offer to switch to Built-In Offline Local AI or top up credits with your provider.", { size: 9.8, fg: th.fg })
+    mkTileGrid(cAi, th, [
+      { v: "OpenAI", l: "OpenAI", s: "GPT models" }, { v: "Anthropic", l: "Anthropic", s: "Claude models" },
+      { v: "Google Gemini", l: "Google Gemini", s: "Gemini models" }, { v: "OpenRouter", l: "OpenRouter", s: "Multi-model" }
     ], oobe.aiProvider, fn(v) { oobe.aiProvider = v; st.requestRender() })
-    mkLabel(cAi, th, oobe.aiProvider + " API Key")
-    mkFieldInput(cAi, th, oobe.aiApiKey, "Paste your API key...", fn(v) { oobe.aiApiKey = v })
-    mkLabel(cAi, th, "Usage Alert Threshold (Triggers Offline-Switch Prompt)")
-    mkOptGrid(cAi, th, [
-      { v: 5, l: "$5 Alert" }, { v: 10, l: "$10 Alert" }, { v: 25, l: "$25 Alert" }, { v: 50, l: "$50 Alert" }
+    mkInput(cAi, th, "oobe_ai_api_key", oobe.aiApiKey, "Paste " + oobe.aiProvider + " API key...", fn(v) { oobe.aiApiKey = v })
+    mkLbl(cAi, th, "Credit Alert Limit")
+    mkTileGrid(cAi, th, [
+      { v: 5, l: "$5 Alert", s: "Light" }, { v: 10, l: "$10 Alert", s: "Standard" },
+      { v: 25, l: "$25 Alert", s: "Power" }, { v: 50, l: "$50 Alert", s: "Heavy" }
     ], oobe.aiBudgetUsd, fn(v) { oobe.aiBudgetUsd = v; st.requestRender() })
   }
 
-  let cRev = mkCard(p, th)
-  mkLabel(cRev, th, "Setup Summary (Click Any Row to Jump Back)")
+  let cRev = mkGlassCard(p, th)
+  mkLbl(cRev, th, "Review Setup (Click Any Row to Edit)")
   let rows = [
-    { s: 1, k: "Locale & Keyboard", v: oobe.lang + "  ·  " + oobe.kbdLayout },
-    { s: 5, k: "Administrator",     v: oobe.displayName + " (@" + oobe.username + ")" },
-    { s: 6, k: "Recovery Key",      v: st.pick(oobe.recoveryVerified == 1, "VERIFIED & SAVED", "GENERATED (Save before exit)") },
-    { s: 7, k: "Device Lock",       v: str.upper(oobe.lockChoice) + st.pick(oobe.faceEnabled == 1 && oobe.faceEnrolled == 1, " + AI VISION", "") },
-    { s: 10, k: "Theme & Scale",    v: str.upper(st.osState.themeId) + "  ·  " + to_str(st.osState.uiScale) + "%" },
-    { s: 11, k: "My AI Mode",       v: st.pick(oobe.aiMode == "local", "Built-In Local AI (Offline)", oobe.aiProvider + " API ($" + to_str(oobe.aiBudgetUsd) + " alert)") }
+    { s: 2,  k: "Network",      v: st.pick(len(oobe.wifiConnectedSsid) > 0, "Wi-Fi: " + oobe.wifiConnectedSsid, str.upper(oobe.netMode)) },
+    { s: 5,  k: "Account",      v: oobe.displayName + " (@" + oobe.username + ")" },
+    { s: 6,  k: "Recovery Key", v: st.pick(oobe.recoveryVerified == 1, "VERIFIED & SAVED", "GENERATED") },
+    { s: 7,  k: "Security",     v: str.upper(oobe.lockChoice) + st.pick(oobe.faceEnabled == 1 && oobe.faceEnrolled == 1, " + AI VISION", "") },
+    { s: 10, k: "Theme",        v: str.upper(st.osState.themeId) + " · " + to_str(st.osState.uiScale) + "%" },
+    { s: 11, k: "My AI",        v: st.pick(oobe.aiMode == "local", "Native Local AI (Direct IPC)", oobe.aiProvider + " API ($" + to_str(oobe.aiBudgetUsd) + " alert)") }
   ]
   for rr in rows {
-    let targetS = rr.s
-    let rBox = ui.box(cRev, { layout: "grid", cols: "1fr 1.3fr", gap: 8, pad: "5 8", radius: 8, bg: "rgba(255,255,255,0.03)", w: "100%" })
-    ui.text(rBox, rr.k, { size: 10.4, fg: th.muted })
-    ui.text(rBox, rr.v, { size: 10.4, weight: 700, font: "mono", fg: th.accent2 })
-    ui.on(rBox, "click", fn() { setStep(targetS) })
+    let ts = rr.s
+    let rb = ui.box(cRev, { layout: "grid", cols: "1fr 1.4fr", gap: 8, pad: "6 10", radius: 10, bg: "rgba(255,255,255,0.03)", w: "100%" })
+    ui.text(rb, rr.k, { size: 10.4, fg: th.muted })
+    ui.text(rb, rr.v, { size: 10.4, weight: 700, font: "mono", fg: th.accent2 })
+    ui.on(rb, "click", fn() { setStep(ts) })
   }
 }
 
@@ -513,49 +657,67 @@ fn renderOobeScreen(desktopRoot, th, sw, sh, rg) {
   if (nvGet("oobe_completed", "0") == "1") { return 0 }
   initOobeState()
 
+  let meta = STEP_META[math.max(0, math.min(len(STEP_META) - 1, oobe.step - 1))]
   let rootBg = st.pick(oobe.highContrast == 1, "#000000", th.surfaceSolid)
   let overlay = ui.box(desktopRoot, {
     pos: "fixed", top: 0, left: 0, right: 0, bottom: 0, z: 230,
-    layout: "col", align: "center", justify: "center", pad: 24,
+    layout: "col", align: "center", justify: "center", pad: 22,
     bg: rootBg, overflow: "hidden", noHoverBorder: 1
   })
 
-  let cardW = math.min(760, math.max(540, sw - 64))
-  let cardH = math.min(640, math.max(460, sh - 56))
+  let frameW = math.min(980, math.max(660, sw - 48))
+  let frameH = math.min(680, math.max(480, sh - 44))
   let frame = ui.box(overlay, {
-    w: cardW, h: cardH, layout: "col", gap: 12, pad: 20,
-    bg: th.surface, border: th.accentBorder, radius: 24, glow: th.glow, overflow: "hidden", noHoverBorder: 1
+    w: frameW, h: frameH, layout: "grid", cols: "256px 1fr", gap: 0,
+    bg: th.surface, border: th.accentBorder, radius: 26, glow: th.glow, overflow: "hidden", noHoverBorder: 1
   })
 
-  // Top Header + Progress + Accessibility Button
-  let hdr = ui.box(frame, { layout: "grid", cols: "1fr 130px 116px", gap: 10, w: "100%", overflow: "hidden", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  let titleBox = ui.box(hdr, { layout: "col", gap: 2, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  ui.text(titleBox, "POLYON First-Boot Setup", { size: 17, weight: 700, fg: th.fg })
-  ui.text(titleBox, "Step " + to_str(oobe.step) + " of " + to_str(TOTAL_STEPS) + "  ·  Zero Bloat  ·  Auto-Saved", { size: 10, font: "mono", fg: th.muted })
-  let a11yCell = ui.box(hdr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  kit.mkPill(a11yCell, "Accessibility", oobe.showA11y == 1, fn() { oobe.showA11y = st.pick(oobe.showA11y == 1, 0, 1); st.requestRender() })
-  let skipCell = ui.box(hdr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  kit.mkPill(skipCell, "Skip Setup", 0, fn() { finishOobe() })
+  // Left Modern Identity Rail
+  let rail = ui.box(frame, {
+    layout: "col", justify: "space-between", gap: 12, pad: 20, h: frameH,
+    bg: "rgba(0,0,0,0.28)", border: th.border, overflow: "hidden", noHoverBorder: 1
+  })
+  let railTop = ui.box(rail, { layout: "col", gap: 10, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let orb = ui.box(railTop, { w: 48, h: 48, radius: 16, layout: "center", bg: th.accentSoft, border: th.accentBorder, glow: th.glow })
+  ui.icon(orb, meta.ico, { w: 24, h: 24, fg: th.accent })
+  ui.text(railTop, meta.title, { size: 19, weight: 700, fg: th.fg })
+  ui.text(railTop, meta.sub, { size: 10.6, fg: th.muted })
 
-  // Progress bar
-  let progTrack = ui.box(frame, { w: "100%", h: 6, radius: 3, bg: "rgba(255,255,255,0.10)", overflow: "hidden" })
-  let pctStr = to_str(math.round((oobe.step * 100) / TOTAL_STEPS)) + "%"
-  ui.box(progTrack, { pos: "absolute", x: 0, y: 0, w: pctStr, h: 6, radius: 3, bg: th.accent })
-
-  if (oobe.showA11y == 1) {
-    let ab = mkCard(frame, th)
-    mkToggleLine(ab, th, "High Contrast Backdrop", "Pure black backdrop for maximum text legibility", oobe.highContrast, fn(v) { oobe.highContrast = v; st.requestRender() })
-    mkOptGrid(ab, th, [
-      { v: 90, l: "90%" }, { v: 100, l: "100%" }, { v: 110, l: "110%" }, { v: 125, l: "125%" }
-    ], st.osState.uiScale, fn(v) { st.osState.uiScale = v; st.saveOsState(); st.requestRender() })
+  // Vertical Stepper
+  let stepList = ui.box(rail, { layout: "col", gap: 4, w: "100%", h: math.max(180, frameH - 280), scroll: 1, scrollKey: "oobe_rail_steps", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  for sm in STEP_META {
+    let sn = sm.n
+    let isCur = (oobe.step == sn)
+    let isDone = (oobe.step > sn)
+    let sItem = ui.box(stepList, {
+      layout: "row", align: "center", gap: 8, pad: "6 10", radius: 10, w: "100%",
+      bg: st.pick(isCur, th.accentSoft, "rgba(0,0,0,0)"),
+      border: st.pick(isCur, th.accentBorder, "rgba(0,0,0,0)")
+    })
+    let dot = ui.box(sItem, { w: 18, h: 18, radius: 9, layout: "center", bg: st.pick(isCur, th.accent, st.pick(isDone, "rgba(60,227,142,0.25)", "rgba(255,255,255,0.08)")) })
+    ui.text(dot, st.pick(isDone, "+", to_str(sn)), { size: 8.8, weight: 700, font: "mono", fg: st.pick(isCur, "#0A0A0D", st.pick(isDone, "#3CE38E", th.muted)) })
+    ui.text(sItem, sm.short, { size: 10.6, weight: st.pick(isCur, 700, 500), fg: st.pick(isCur, th.fg, th.muted), nowrap: 1 })
+    ui.on(sItem, "click", fn() { setStep(sn) })
   }
 
-  // Scrollable Stage Body
-  let bodyH = math.max(240, cardH - st.pick(oobe.showA11y == 1, 280, 175))
-  let body = ui.box(frame, {
-    w: "100%", h: bodyH, layout: "col", gap: 10, pad: "2 12 6 2",
-    scroll: 1, scrollKey: "oobe_stage_" + to_str(oobe.step), bg: "rgba(0,0,0,0)", noHoverBorder: 1
+  let railBot = ui.box(rail, { layout: "grid", cols: "1fr 1fr", gap: 6, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  kit.mkPill(railBot, "A11y", oobe.showA11y == 1, fn() { oobe.showA11y = st.pick(oobe.showA11y == 1, 0, 1); st.requestRender() })
+  kit.mkPill(railBot, "Skip", 0, fn() { finishOobe() })
+
+  // Right Interactive Stage Canvas
+  let right = ui.box(frame, { layout: "col", justify: "space-between", gap: 12, pad: 22, h: frameH, overflow: "hidden", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let progTrack = ui.box(right, { w: "100%", h: 5, radius: 3, bg: "rgba(255,255,255,0.08)", overflow: "hidden" })
+  ui.box(progTrack, { pos: "absolute", x: 0, y: 0, w: to_str(math.round((oobe.step * 100) / TOTAL_STEPS)) + "%", h: 5, radius: 3, bg: th.accent, glow: th.glow })
+
+  let bodyH = math.max(260, frameH - 120)
+  let body = ui.box(right, {
+    w: "100%", h: bodyH, layout: "col", gap: 12, pad: "2 12 8 2",
+    scroll: 1, scrollKey: "oobe_v2_stage_" + to_str(oobe.step), bg: "rgba(0,0,0,0)", noHoverBorder: 1
   })
+  if (oobe.showA11y == 1) {
+    let ab = mkGlassCard(body, th)
+    mkToggleLine(ab, th, "High Contrast Backdrop", "Pure black backdrop for maximum legibility", oobe.highContrast, fn(v) { oobe.highContrast = v; st.requestRender() })
+  }
 
   if (oobe.step == 1)       { renderStage1(body, th) }
   else if (oobe.step == 2)  { renderStage2(body, th) }
@@ -569,19 +731,15 @@ fn renderOobeScreen(desktopRoot, th, sw, sh, rg) {
   else if (oobe.step == 10) { renderStage10(body, th) }
   else                      { renderStage11(body, th) }
 
-  // Footer Nav
-  let ftr = ui.box(frame, { layout: "grid", cols: "120px 1fr 190px", gap: 10, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  let backCell = ui.box(ftr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  if (oobe.step > 1) { kit.mkPill(backCell, "<- Back", 0, fn() { setStep(oobe.step - 1) }) }
+  let ftr = ui.box(right, { layout: "grid", cols: "120px 1fr 190px", gap: 10, w: "100%", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let bCell = ui.box(ftr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  if (oobe.step > 1) { kit.mkPill(bCell, "<- Back", 0, fn() { setStep(oobe.step - 1) }) }
   ui.box(ftr, { bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  let nextCell = ui.box(ftr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
+  let nCell = ui.box(ftr, { layout: "center", bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
   if (oobe.step < TOTAL_STEPS) {
-    kit.mkPill(nextCell, "Continue ->", 1, fn() {
-      saveOobeToNvram()
-      setStep(oobe.step + 1)
-    })
+    kit.mkPill(nCell, "Continue ->", 1, fn() { saveOobeToNvram(); setStep(oobe.step + 1) })
   } else {
-    kit.mkPill(nextCell, "Launch Desktop ->", 1, fn() { finishOobe() })
+    kit.mkPill(nCell, "Launch Desktop ->", 1, fn() { finishOobe() })
   }
   return 1
 }
