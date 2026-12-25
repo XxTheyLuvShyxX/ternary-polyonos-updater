@@ -1,0 +1,6 @@
+# Local one-click pusher & staging metadata (never upload to public repo)
+PUSH_POLYON_UPDATE.bat
+next_release.txt
+*.zip
+*.pem
+*.key

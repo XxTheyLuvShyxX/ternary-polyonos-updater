@@ -1,11 +1,11 @@
 {
-  "version": "31.3",
+  "version": "31.4",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.3",
-  "notes": "Responsive Settings layout, auto-wrapping action grids, and per-app window min sizes",
+  "title": "POLYON v31.4",
+  "notes": "POLYON OS v31.4 update",
   "sigAlgo": "Ed25519",
-  "signature": "aoa+w5LgOYA3/FteNG+2yf8aFekGSXMYZJ1iMcBF3dlh+nHDVnER+6FP4ydUhNsen57EmYs9Vy4AI3VIOMr0CA==",
+  "signature": "hfO4ce0+2zFVJHqOGZCm+QesNGlZ0bxoW5xow9MJczFRJr0nhzR/C71LH1iECvVjG2agbNMGu1phyKCP8TvJCA==",
   "files": [
     {
       "path": "boot.poly",
