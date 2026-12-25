@@ -57,12 +57,11 @@ fn renderSettingsLiveWidget(tileBox, tl, th) {
     ui.on(card, "click", fn() { openSettingsCat(targetCat) })
   }
 
-  // Live theme swatch bar + quick toggles (scrolls cleanly inside the widget)
+  // Clean centered live theme color swatch bar
   let foot = ui.box(sc, {
-    layout: "row", justify: "space-between", align: "center", gap: 8, w: "100%", pad: "6 10",
+    layout: "row", justify: "center", align: "center", gap: 10, w: "100%", pad: "8 10",
     radius: 13, bg: "rgba(0,0,0,0.28)", border: th.border, overflow: "hidden"
   })
-  let swRow = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
   let swList = [
     { id: "violet", hex: "#9D6BFF" }, { id: "solar", hex: "#FF5E00" },
     { id: "gold",   hex: "#E5A93C" }, { id: "crimson", hex: "#FF3B5C" },
@@ -71,7 +70,7 @@ fn renderSettingsLiveWidget(tileBox, tl, th) {
   for sw in swList {
     let sid = sw.id
     let act = (st.osState.themeId == sid)
-    let dot = ui.box(swRow, {
+    let dot = ui.box(foot, {
       w: st.pick(act, 18, 14), h: st.pick(act, 18, 14), radius: 9,
       bg: sw.hex, border: st.pick(act, "#FFFFFF", "none")
     })
@@ -79,22 +78,6 @@ fn renderSettingsLiveWidget(tileBox, tl, th) {
       st.osState.themeId = sid; st.osState.customAccent = ""; st.saveOsState(); st.requestRender()
     })
   }
-  let qBtns = ui.box(foot, { layout: "row", align: "center", gap: 6, bg: "rgba(0,0,0,0)", noHoverBorder: 1 })
-  let nlBtn = ui.box(qBtns, {
-    pad: "4 8", radius: 8, layout: "center",
-    bg: st.pick(st.osState.nightLight == 1, th.accentSoft, "rgba(255,255,255,0.05)"),
-    border: st.pick(st.osState.nightLight == 1, th.accentBorder, th.border)
-  })
-  ui.icon(nlBtn, "sun", { w: 12, h: 12, fg: st.pick(st.osState.nightLight == 1, th.accent, th.muted) })
-  ui.on(nlBtn, "click", fn() { st.osState.nightLight = st.pick(st.osState.nightLight == 1, 0, 1); st.saveOsState(); st.requestRender() })
-
-  let muBtn = ui.box(qBtns, {
-    pad: "4 8", radius: 8, layout: "center",
-    bg: st.pick(st.osState.sound == 1, "rgba(255,255,255,0.05)", th.accentSoft),
-    border: st.pick(st.osState.sound == 1, th.border, th.accentBorder)
-  })
-  ui.icon(muBtn, "vol", { w: 12, h: 12, fg: st.pick(st.osState.sound == 1, th.fg, th.accent) })
-  ui.on(muBtn, "click", fn() { st.osState.sound = st.pick(st.osState.sound == 1, 0, 1); st.saveOsState(); st.requestRender() })
 }
 
 fn renderHomeTileBody(tileBox, tl, tid, isWidget, th, hwLive, ramLivePct) {

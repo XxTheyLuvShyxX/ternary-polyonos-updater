@@ -1,11 +1,11 @@
 {
-  "version": "31.11",
+  "version": "31.12",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.11",
-  "notes": "Scrollable auto-fitting Settings live widget and removed version bloat pill",
+  "title": "POLYON v31.12",
+  "notes": "Removed extra Night Light and Mute buttons from Settings widget, leaving centered theme color dots",
   "sigAlgo": "Ed25519",
-  "signature": "eo5mCJVQNEtq2JpcNxPmbqfqsOn9TlM9ZlvqXDzgDI5UxqcIObJ5hobF4SpPwy2rjiJSR0qyLbBH4rolDPHFDQ==",
+  "signature": "v+9th0LCRnN0ksB0u5qLxuksSjF9RmAdi8Ll7sssdu786GR4rEzke+L8Iu/mpfomJeJs7NEwXQFrWgIAR3PDBw==",
   "files": [
     {
       "path": "boot.poly",
@@ -51,8 +51,8 @@
     },
     {
       "path": "system/shell_overlays.poly",
-      "sha256": "7843236927ae72408a154d84df39161fce955e1d5fd6f834988f64e63ab0d145",
-      "size": 71212,
+      "sha256": "e86da6f7023567cbce5e9409dff43d6e1fce27c3117d4a8dff53165f09b66062",
+      "size": 70013,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_overlays.poly"
     },
     {
