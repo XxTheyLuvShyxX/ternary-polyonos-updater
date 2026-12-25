@@ -1,11 +1,11 @@
 {
-  "version": "31.2",
+  "version": "31.3",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.2",
-  "notes": "Non-blocking background GitHub auto-check on boot",
+  "title": "POLYON v31.3",
+  "notes": "Responsive Settings layout, auto-wrapping action grids, and per-app window min sizes",
   "sigAlgo": "Ed25519",
-  "signature": "/G5G9fqmZn/j5vlH87vJHvvN/Ne5Gltmq1uCnCi1LAXWhtK55S4uJgrcDG1Vkb9wmxMm3AY9827C4vOdjtyHBg==",
+  "signature": "aoa+w5LgOYA3/FteNG+2yf8aFekGSXMYZJ1iMcBF3dlh+nHDVnER+6FP4ydUhNsen57EmYs9Vy4AI3VIOMr0CA==",
   "files": [
     {
       "path": "boot.poly",
@@ -45,8 +45,8 @@
     },
     {
       "path": "system/shell_overlays.poly",
-      "sha256": "16f23a8b2d1d3add923e253368894ee23b4265497c4d31f631e25b8666e922a9",
-      "size": 67787,
+      "sha256": "6da1f0713d221b3c3f01e9a105d4e26958e5f6e8bb102df04fa1e2b7a7557d14",
+      "size": 68059,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/shell_overlays.poly"
     },
     {
@@ -105,14 +105,14 @@
     },
     {
       "path": "system_apps/settings.poly",
-      "sha256": "0d0cd2ee6e05775c5c2b9fbd5e2f18c87ea42d5b0de91320fed376bf16acebaf",
-      "size": 12376,
+      "sha256": "6115d5d5ad152fd57443b01446808de5553d0513b5240df43c3c694079a33bb9",
+      "size": 12610,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings.poly"
     },
     {
       "path": "system_apps/settings_kit.poly",
-      "sha256": "537cdbb8ae23da7ce3d583feb1608e2a7d36536a07cf3def8006e023dc34c062",
-      "size": 5257,
+      "sha256": "06dd414272a1e0e35fe98cd3deb10a9ebb33915670309e7c3e07f0cb5b71249c",
+      "size": 6008,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_kit.poly"
     },
     {
@@ -129,8 +129,8 @@
     },
     {
       "path": "system_apps/settings_sec.poly",
-      "sha256": "8c2626429da9da43b5cc057ac958593268a588161cb10b91724a11f3e2ca2265",
-      "size": 34674,
+      "sha256": "bded499acc175c572f464dd902b7510d039724ed9badc204c9dc5aa5c4fec64b",
+      "size": 34824,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system_apps/settings_sec.poly"
     },
     {

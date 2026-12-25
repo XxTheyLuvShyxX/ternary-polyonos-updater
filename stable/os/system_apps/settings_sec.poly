@@ -362,7 +362,7 @@ fn renderUpdateFeedTab(p, th, rg) {
     st.osState.updateFeedUrl = to_str(ev.value)
     st.saveOsState()
   })
-  let fRow = ui.box(cFeed, { layout: "row", gap: 8, wrap: 1 })
+  let fRow = ui.box(cFeed, { layout: "grid", cols: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8, w: "100%" })
   kit.mkPill(fRow, "Check Feed Now", 1, fn() { upd.checkForUpdates(1) })
   kit.mkPill(fRow, "Use GitHub Feed", 0, fn() { st.osState.updateFeedUrl = "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/manifest.pdat"; st.saveOsState(); st.requestRender() })
   kit.mkPill(fRow, "Use Local Feed", 0, fn() { st.osState.updateFeedUrl = ""; st.saveOsState(); st.requestRender() })
@@ -399,7 +399,7 @@ fn renderUpdateFeedTab(p, th, rg) {
   let cTest = sk.mkGroupCard(p, th, rg)
   sk.mkSectionLbl(cTest, th, "End-to-End Signed Delta & Tamper Test")
   ui.text(cTest, "Test a legitimately HMAC-SHA256 signed delta update, or simulate a tampered manifest to confirm POLYON rejects it immediately.", { size: 10.5, fg: th.muted })
-  let tRow = ui.box(cTest, { layout: "row", gap: 8, wrap: 1 })
+  let tRow = ui.box(cTest, { layout: "grid", cols: "repeat(auto-fill, minmax(170px, 1fr))", gap: 8, w: "100%" })
   kit.mkPill(tRow, "Test Signed Delta Update", 1, fn() { upd.simulateLocalUpdate() })
   kit.mkPill(tRow, "Test Tampered Manifest (Reject)", 0, fn() { upd.simulateTamperedManifest() })
 }
@@ -425,7 +425,7 @@ fn renderCatUpdate(p, th, rg) {
 
   if (tab == "overview") {
     let c = sk.mkGroupCard(p, th, rg)
-    let uRow = ui.box(c, { layout: "row", gap: 8, wrap: 1 })
+    let uRow = ui.box(c, { layout: "grid", cols: "repeat(auto-fill, minmax(136px, 1fr))", gap: 8, w: "100%" })
     kit.mkPill(uRow, "Check for Updates", 1, fn() { upd.checkForUpdates(1) })
     if (pend != null) {
       kit.mkPill(uRow, "Install Now", 1, fn() {

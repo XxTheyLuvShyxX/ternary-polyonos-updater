@@ -17,7 +17,7 @@ import "system_apps/settings_search.poly" as ssrch
 fn renderCatHomeDash(p, th, rg, hwLive) {
   let gpuI = sys.gpu.info()
   sk.mkHeroCard(p, th, rg, "monitor", st.osState.accountName + " — POLYON Workstation",
-    to_str(gpuI.board) + "  ·  " + to_str(gpuI.resolution) + "  ·  POLYON OS v29.0",
+    to_str(gpuI.board) + "  ·  " + to_str(gpuI.resolution) + "  ·  POLYON OS v" + to_str(st.osState.osVersion),
     "ONLINE", 1)
 
   // Quick Recommended Settings Grid (POLYON Home Dashboard)
@@ -51,7 +51,7 @@ fn renderCatHomeDash(p, th, rg, hwLive) {
   let thHdr = ui.box(cTh, { layout: "row", justify: "space-between", align: "center", w: "100%" })
   sk.mkSectionLbl(thHdr, th, "Personalize Your Device")
   kit.mkPill(thHdr, "All Personalization ->", 0, fn() { st.osState.settingsCat = "themes"; st.requestRender() })
-  let swRow = ui.box(cTh, { layout: "row", gap: 6, w: "100%" })
+  let swRow = ui.box(cTh, { layout: "grid", cols: "repeat(auto-fill, minmax(84px, 1fr))", gap: 6, w: "100%" })
   let quickThemes = [
     { id: "solar", l: "Solar" }, { id: "gold", l: "Gold" }, { id: "crimson", l: "Crimson" },
     { id: "emerald", l: "Emerald" }, { id: "cyan", l: "Cyan" }, { id: "violet", l: "Violet" }
@@ -201,12 +201,17 @@ fn renderSettingsApp(body) {
   let hwLive = hw.info()
   let scr = ui.screen()
   let sWin = wm.findWindowByApp("settings")
+  let winW = 900
   let winH = 560
-  if (sWin != null) { winH = st.pick(sWin.maximized == 1, scr.h, sWin.h) }
+  if (sWin != null) {
+    winW = st.pick(sWin.maximized == 1, scr.w, sWin.w)
+    winH = st.pick(sWin.maximized == 1, scr.h, sWin.h)
+  }
   let availH = math.max(340, winH - 72)
+  let shellCols = st.pick(winW < 780, "196px 1fr", "240px 1fr")
 
   let shell = ui.box(body, {
-    layout: "grid", cols: "248px 1fr", gap: 14, w: "100%", h: availH,
+    layout: "grid", cols: shellCols, gap: 14, w: "100%", h: availH, overflow: "hidden",
     bg: "rgba(0,0,0,0)", noHoverBorder: 1
   })
   renderSettingsSidebar(shell, th, rg, availH)

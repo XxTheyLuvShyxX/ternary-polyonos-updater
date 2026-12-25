@@ -583,18 +583,22 @@ fn renderFloatingWindows(desktopRoot, th, sw, sh, rad, flt, rg) {
       })
       wm.mountWindowContent(body, win)
 
-      // Live 60 FPS Freeform 8-Direction Window Resize (zero grid snap)
+      // Live 60 FPS Freeform 8-Direction Window Resize (per-app minimum bounds)
       if (win.maximized == 0) {
+        let minWinW = 440
+        let minWinH = 320
+        if (win.appId == "settings") { minWinW = 680; minWinH = 440 }
+        else if (win.appId == "files" || win.appId == "monitor" || win.appId == "polybench") { minWinW = 520; minWinH = 360 }
         ui.resizable(winBox, {
-          minW: 380, minH: 280,
+          minW: minWinW, minH: minWinH,
           bounds: { x: 0, y: 0, w: sw, h: sh },
           onEnd: fn(ev) {
             let target = wm.findWindowById(wid)
             if (target != null) {
               target.x = math.max(0, math.min(sw - 200, math.round(ev.x)))
               target.y = math.max(0, math.min(sh - 120, math.round(ev.y)))
-              target.w = math.max(380, math.min(sw - target.x, math.round(ev.w)))
-              target.h = math.max(280, math.min(sh - target.y, math.round(ev.h)))
+              target.w = math.max(minWinW, math.min(sw - target.x, math.round(ev.w)))
+              target.h = math.max(minWinH, math.min(sh - target.y, math.round(ev.h)))
               st.requestRender()
             }
           }
