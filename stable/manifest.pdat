@@ -1,11 +1,11 @@
 {
-  "version": "31.7",
+  "version": "31.8",
   "channel": "stable",
   "date": "2026-12-24",
-  "title": "POLYON v31.7",
-  "notes": "removed bad apps",
+  "title": "POLYON v31.8",
+  "notes": "Instant GitHub CDN cache-busting on manifest and delta downloads",
   "sigAlgo": "Ed25519",
-  "signature": "Mu5uKnehTI1Db7WiJCW+ukPeblbod6HZGuxMP+RIiWRd+qIJs2iUe+eZ44+EGNTykfJHwyYu+kJfL5O0EhlxDQ==",
+  "signature": "ORnp+WaMjb7rFnGFSz3Cg4umjT1OYw7qR4/8jW0CFqPUQbtK9OEBJl4egAE37caf79Lr5SKYpdSIYUw1Asf3CA==",
   "files": [
     {
       "path": "boot.poly",
@@ -81,8 +81,8 @@
     },
     {
       "path": "system/updater.poly",
-      "sha256": "c89484db41ee8d45231ce824e647683aa7a60425dddda68edc9dce3aae659b2a",
-      "size": 23752,
+      "sha256": "33c25c13edbb9428eecabbecf51860b1fd759f77d69669f884a61ba06d70ecfb",
+      "size": 24094,
       "url": "https://raw.githubusercontent.com/XxTheyLuvShyxX/ternary-polyonos-updater/main/stable/os/system/updater.poly"
     },
     {

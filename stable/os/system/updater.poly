@@ -129,7 +129,9 @@ fn stagePendingUpdate() {
     let content = null
 
     if (f.url != null && (str.starts(to_str(f.url), "http://") == 1 || str.starts(to_str(f.url), "https://") == 1)) {
-      let res = http.get(to_str(f.url))
+      let cbF = str.replace(str.replace(to_str(sys.time().iso), ":", ""), " ", "")
+      let sepF = st.pick(str.contains(to_str(f.url), "?") == 1, "&cb=", "?cb=")
+      let res = http.get(to_str(f.url) + sepF + cbF)
       if (res != null && res.ok == 1) {
         content = to_str(res.body)
       }
@@ -279,7 +281,9 @@ fn checkForUpdates(isManual) {
 
   if (len(feedUrl) > 0 && (str.starts(feedUrl, "http://") == 1 || str.starts(feedUrl, "https://") == 1)) {
     sourceLabel = feedUrl
-    let res = http.get(feedUrl)
+    let cbM = str.replace(str.replace(to_str(sys.time().iso), ":", ""), " ", "")
+    let sepM = st.pick(str.contains(feedUrl, "?") == 1, "&cb=", "?cb=")
+    let res = http.get(feedUrl + sepM + cbM)
     if (res != null && res.ok == 1) {
       rawManifest = to_str(res.body)
     } else {
